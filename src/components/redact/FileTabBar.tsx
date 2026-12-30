@@ -7,6 +7,7 @@
  * ファイル追加と ZIP 一括出力の操作を右端に置く。
  */
 import type { BatchFileEntry } from '@/lib/app-types'
+import { candidateLetter } from '@/lib/export-name'
 import { Btn } from '@/components/redact/ui'
 import { T } from '@/lib/theme'
 
@@ -113,7 +114,9 @@ export function FileTabBar({
                   flexShrink: 0,
                 }}
               />
-              <span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>{f.fileName}</span>
+              <span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                {candidateLetter(i)}: {f.fileName}
+              </span>
               {f.status === 'processing' && (
                 <span
                   style={{

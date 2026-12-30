@@ -2,10 +2,12 @@
  * 複数ファイル取り込み（Pro）の一括書き出し
  *
  * 解析が終わったファイルごとにマスク済みテキスト（.txt）と印刷用 HTML（.html）を入れ、
- * 一覧を batch_summary.csv にまとめた ZIP を作る。
+ * 一覧を batch_summary.csv にまとめた ZIP を作る。元のファイル名には氏名が入ることが多いので、
+ * ZIP の中では「候補者A_…」に置き換える（A・B・C はタブの並び順）。
  */
 import type JSZip from 'jszip'
 import type { BatchFileEntry } from '@/lib/app-types'
+import { anonymousBaseName } from '@/lib/export-name'
 import { applyRedaction } from '@/lib/redact-engine'
 import { generatePDFHTML } from '@/lib/resume-html'
 
@@ -19,10 +21,10 @@ function isDone(f: BatchFileEntry): f is DoneEntry {
 export function buildBatchSummaryCsv(files: BatchFileEntry[]): string {
   const header = 'ファイル名,形式,検出数,マスク数,処理時間(ms)\n'
   const rows = files
-    .filter(isDone)
-    .map((f) => {
+    .flatMap((f, i) => {
+      if (!isDone(f)) return []
       const d = f.data
-      return `${d.file_name},${d.file_format},${d.stats.total},${d.detections.filter((x) => x.enabled).length},${d.analysis_ms}`
+      return `${anonymousBaseName(d.file_name, i)},${d.file_format},${d.stats.total},${d.detections.filter((x) => x.enabled).length},${d.analysis_ms}`
     })
     .join('\n')
   return '\uFEFF' + header + rows
@@ -31,14 +33,14 @@ export function buildBatchSummaryCsv(files: BatchFileEntry[]): string {
 export async function buildBatchZip(files: BatchFileEntry[]): Promise<JSZip> {
   const JSZipCtor = (await import('jszip')).default
   const zip = new JSZipCtor()
-  for (const f of files) {
+  for (const [i, f] of files.entries()) {
     if (!isDone(f)) continue
     const redacted = applyRedaction(
       f.data.fullText || f.data.text_preview,
       f.data.detections.filter((d) => d.enabled),
       f.data.maskOpts,
     )
-    const base = f.data.file_name.replace(/\.[^.]+$/, '') + `_redacted`
+    const base = anonymousBaseName(f.data.file_name, i)
     zip.file(`${base}.txt`, redacted)
     zip.file(`${base}.html`, generatePDFHTML(redacted, 'gothic'))
   }

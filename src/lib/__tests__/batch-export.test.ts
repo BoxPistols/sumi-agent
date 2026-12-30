@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import type { AnalysisResult, BatchFileEntry } from '../app-types'
+import { anonymousBaseName } from '../export-name'
 import { buildBatchSummaryCsv, buildBatchZip } from '../batch-export'
 
 function result(name: string, text: string): AnalysisResult {
@@ -68,7 +69,7 @@ describe('buildBatchSummaryCsv', () => {
       entry('b', 'error', null),
     ])
     expect(csv).toBe(
-      '\uFEFFファイル名,形式,検出数,マスク数,処理時間(ms)\na.txt,Text (utf-8),2,1,12',
+      `\uFEFFファイル名,形式,検出数,マスク数,処理時間(ms)\n${anonymousBaseName('a.txt', 0)},Text (utf-8),2,1,12`,
     )
   })
 })
@@ -76,15 +77,17 @@ describe('buildBatchSummaryCsv', () => {
 describe('buildBatchZip', () => {
   it('ファイルごとにマスク済みテキストと HTML を入れ、無効にした検出は残す', async () => {
     const zip = await buildBatchZip([
-      entry('a', 'done', result('resume.pdf', TEXT)),
+      entry('a', 'done', result('田中太郎_職務経歴書.pdf', TEXT)),
       entry('b', 'processing', null),
     ])
+    const base = anonymousBaseName('職務経歴書.pdf', 0)
     expect(Object.keys(zip.files).sort()).toEqual([
       'batch_summary.csv',
-      'resume_redacted.html',
-      'resume_redacted.txt',
+      `${base}.html`,
+      `${base}.txt`,
     ])
-    const txt = await zip.file('resume_redacted.txt')!.async('string')
+    expect(await zip.file('batch_summary.csv')!.async('string')).not.toContain('田中')
+    const txt = await zip.file(`${base}.txt`)!.async('string')
     expect(txt).not.toContain('taro@example.com')
     expect(txt).toContain('090-0234-5678')
   })

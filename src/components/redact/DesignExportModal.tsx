@@ -8,7 +8,7 @@ import s from '@/app/redact-pro.module.css'
 import { Btn } from '@/components/redact/ui'
 import { useFocusTrap } from '@/hooks/useFocusTrap'
 import { fileTimestamp } from '@/lib/export'
-import { generatePDFHTML } from '@/lib/resume-html'
+import { generatePDFHTML, withDocumentTitle } from '@/lib/resume-html'
 import type { FontType } from '@/lib/resume-html'
 import { T } from '@/lib/theme'
 
@@ -29,7 +29,8 @@ export function DesignExportModal({
   baseName: baseNameProp,
 }: DesignExportModalProps) {
   const trapRef = useFocusTrap<HTMLDivElement>()
-  const exportBase = baseNameProp || 'redacted_' + fileTimestamp()
+  const [fallbackBase] = useState(() => 'redacted_' + fileTimestamp())
+  const exportBase = baseNameProp || fallbackBase
   const [editText, setEditText] = useState(text)
   const [fontType, setFontType] = useState<FontType>('gothic')
   const [saved, setSaved] = useState(false)
@@ -42,7 +43,10 @@ export function DesignExportModal({
     return () => window.removeEventListener('keydown', h)
   }, [onClose])
 
-  const htmlContent = useMemo(() => generatePDFHTML(editText, fontType), [editText, fontType])
+  const htmlContent = useMemo(
+    () => withDocumentTitle(generatePDFHTML(editText, fontType), exportBase),
+    [editText, fontType, exportBase],
+  )
 
   const handleExport = () => {
     // Open as self-printing HTML in a new tab

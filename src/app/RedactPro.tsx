@@ -35,6 +35,7 @@ import {
 import { storage } from '@/lib/storage'
 import { C, T } from '@/lib/theme'
 import { launchTour } from '@/lib/tour'
+import { countStep, startUsage } from '@/lib/usage'
 import type { MaskConfig } from '@/lib/ui-config'
 
 /** サーバー共用キーの利用状況（GET /api/ai と AI 応答のヘッダーから更新） */
@@ -94,6 +95,11 @@ export default function App() {
           : { used, limit: rl.limit, remaining: rl.remaining, resetAt: rl.resetAt || 0 }
       }),
     )
+  }, [])
+  useEffect(() => startUsage(), [])
+  const handleAnalyzed = useCallback((result: AnalysisResult) => {
+    setData(result)
+    countStep(result.isDemo ? 'sample' : 'result')
   }, [])
   const [showWelcome, setShowWelcome] = useState(false)
 
@@ -499,6 +505,7 @@ export default function App() {
             {activeFile?.status === 'done' && activeFile.data ? (
               <EditorScreen
                 key={activeFile.id}
+                candidateIndex={activeFileIdx}
                 data={activeFile.data}
                 onReset={goHome}
                 apiKey={settings.apiKey}
@@ -522,7 +529,7 @@ export default function App() {
           />
         ) : (
           <UploadScreen
-            onAnalyze={setData}
+            onAnalyze={handleAnalyzed}
             onSubmitBatch={handleBatchSubmit}
             settings={settings}
             isLite={isLite}
@@ -574,7 +581,7 @@ export default function App() {
         <span>|</span>
         <span
           className={s['app-footer-privacy']}
-          title="Lite版は個人情報をブラウザの外に出しません。Pro版ではAI機能と、文字を取り出しにくいPDFのサーバー抽出を使うときだけ送信します（保存はせず、一時ファイルは処理後に削除）。AIへ送った内容は各社のAPI利用規約によりトレーニングには使用されません。"
+          title="Lite版は個人情報をブラウザの外に出しません。Pro版ではAI機能と、文字を取り出しにくいPDFのサーバー抽出を使うときだけ送信します（保存はせず、一時ファイルは処理後に削除）。AIへ送った内容は各社のAPI利用規約によりトレーニングには使用されません。改善のため、利用回数だけを計測しています（書類の内容・ファイル名・検出結果は計測に含みません）。"
         >
           <svg
             width="12"
@@ -586,12 +593,14 @@ export default function App() {
           >
             <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
           </svg>
-          個人情報はブラウザの外に出ません
+          {isLite ? '書類はブラウザの外に出ません' : 'AI機能と一部のPDFで、書類の内容を送信します'}
         </span>
+        <span className={s['app-footer-usage']}>利用回数だけを計測 </span>
         <a
           href="https://github.com/BoxPistols/sumi-agent"
           target="_blank"
           rel="noopener noreferrer"
+          onClick={() => countStep('link-github')}
           className={s['app-footer-link']}
         >
           <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor">

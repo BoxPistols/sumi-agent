@@ -3,6 +3,7 @@ import type { AppSettings, BatchFileEntry } from '@/lib/app-types'
 import { buildBatchZip } from '@/lib/batch-export'
 import { fileTimestamp } from '@/lib/export'
 import { processFileEntry } from '@/lib/process-file-entry'
+import { countStep } from '@/lib/usage'
 import type { MaskConfig } from '@/lib/ui-config'
 
 /**
@@ -58,6 +59,7 @@ export function useBatchFiles(settings: AppSettings, isLite: boolean) {
             batchCustomKeywords,
           )
           patch(entry.id, { status: 'done', data: result, progress: 100 })
+          countStep('result')
           // 最初に解析が終わったファイルを自動で選ぶ
           setActiveFileIdx((prev) => {
             if (entries[prev]?.status !== 'done' && entries[prev]?.id !== entry.id) return i
@@ -91,6 +93,7 @@ export function useBatchFiles(settings: AppSettings, isLite: boolean) {
     a.click()
     document.body.removeChild(a)
     URL.revokeObjectURL(a.href)
+    countStep('export')
   }, [batchFiles])
 
   return {

@@ -10,10 +10,12 @@ import { Btn } from '@/components/redact/ui'
 import { useFocusTrap } from '@/hooks/useFocusTrap'
 import { generateExport, triggerDownload } from '@/lib/export'
 import type { XlSheetMeta } from '@/lib/parsers/types'
+import { cleanBaseName } from '@/lib/export-name'
 import { PH_RE } from '@/lib/redact-engine'
 import { generatePDFHTML, mdToHTML } from '@/lib/resume-html'
 import { T } from '@/lib/theme'
 import { launchTour } from '@/lib/tour'
+import { countStep } from '@/lib/usage'
 import { EXPORT_FORMATS } from '@/lib/ui-config'
 import type { ExportFormat } from '@/lib/ui-config'
 
@@ -36,6 +38,8 @@ export interface PreviewModalProps {
   /** false で「編集」タブを隠す */
   editable?: boolean
   meta?: PreviewMeta
+  /** ファイル名に残っている氏名を返す。渡すと、残っているときに注意を出す */
+  findNames?: (text: string) => string[]
 }
 
 type PreviewView = 'layout' | 'text' | 'edit'
@@ -52,9 +56,13 @@ export function PreviewModal({
   onContentChange,
   editable,
   meta,
+  findNames,
 }: PreviewModalProps) {
   const trapRef = useFocusTrap<HTMLDivElement>()
   const [copied, setCopied] = useState(false)
+  const [nameInput, setNameInput] = useState(baseName)
+  const exportName = cleanBaseName(nameInput) ?? baseName
+  const namesInFile = findNames?.(exportName) ?? []
   const [fmt, setFmt] = useState<ExportFormatId>('txt')
   const [view, setView] = useState<PreviewView>('layout')
   const [editedContent, setEditedContent] = useState(content)
@@ -122,14 +130,16 @@ export function PreviewModal({
   const displayContent = view === 'edit' ? editedContent : content
   const handleCopy = () => {
     navigator.clipboard.writeText(displayContent).then(() => {
+      countStep('export')
       setCopied(true)
       setTimeout(() => setCopied(false), 2000)
     })
   }
   // pdf は triggerDownload 側で印刷用タブを開く
   const handleDownload = () => {
-    const ex = generateExport(displayContent, fmt, baseName, meta)
+    const ex = generateExport(displayContent, fmt, exportName, meta)
     triggerDownload(ex)
+    countStep('export')
   }
   const lines = displayContent.split('\n').length
   const chars = displayContent.length
@@ -643,6 +653,28 @@ h4{font-size:10.5pt;font-weight:700;margin:12px 0 4px}
                 </button>
               ))}
             </div>
+          </div>
+          <div className={s['preview-name-row']}>
+            <label htmlFor="rp-export-name" className={s['preview-formats-label']}>
+              ファイル名:
+            </label>
+            <input
+              id="rp-export-name"
+              value={nameInput}
+              onChange={(e) => setNameInput(e.target.value)}
+              onBlur={() => setNameInput(exportName)}
+              maxLength={100}
+              autoComplete="off"
+              spellCheck={false}
+              aria-describedby={namesInFile.length > 0 ? 'rp-export-name-warn' : undefined}
+              className={s['preview-name-input']}
+            />
+            <span className={s['preview-name-ext']}>{curFmt?.ext}</span>
+            {namesInFile.length > 0 && (
+              <span id="rp-export-name-warn" role="alert" className={s['preview-name-warn']}>
+                氏名「{namesInFile.join('」「')}」がファイル名に残っています
+              </span>
+            )}
           </div>
           <div data-intro="export-actions" className={s['preview-export-row']}>
             {fmt === 'pdf' && (
