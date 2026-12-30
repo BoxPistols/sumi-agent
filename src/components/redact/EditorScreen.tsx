@@ -23,6 +23,7 @@ import { notifyRateLimit, onRateLimitUpdate, type RateLimitInfo } from '@/lib/ai
 import { ensureUniqueDetectionIds } from '@/lib/ai/tasks'
 import type { AnalysisResult } from '@/lib/app-types'
 import { fileTimestamp } from '@/lib/export'
+import { anonymousBaseName, findNamesIn, safeSheetName } from '@/lib/export-name'
 import {
   FLOW_EVENT_EXPORT_STATE,
   FLOW_EVENT_MODE_STATE,
@@ -31,13 +32,16 @@ import {
 } from '@/lib/flow-steps'
 import { formatDuration } from '@/lib/format'
 import { PH_RE, applyRedaction, type AppDetection } from '@/lib/redact-engine'
-import { generatePDFHTML, type FontType } from '@/lib/resume-html'
+import { generatePDFHTML, withDocumentTitle, type FontType } from '@/lib/resume-html'
 import { simpleMarkdown } from '@/lib/simple-markdown'
 import { C, T } from '@/lib/theme'
 import { launchTour } from '@/lib/tour'
+import { countStep } from '@/lib/usage'
 import { CATEGORIES, LAYOUT_PRESETS, type CategoryMeta, type LayoutPreset } from '@/lib/ui-config'
 
 export interface EditorScreenProps {
+  /** 書き出す名前の「候補者A」を決める番号（複数ファイルではタブの並び順） */
+  candidateIndex?: number
   data: AnalysisResult
   onReset: () => void
   apiKey: string
@@ -92,7 +96,14 @@ function eventDetail(e: Event): Record<string, unknown> | undefined {
 }
 
 // ═══ Editor Screen ═══
-export function EditorScreen({ data, onReset, apiKey, model, isLite }: EditorScreenProps) {
+export function EditorScreen({
+  data,
+  onReset,
+  apiKey,
+  model,
+  isLite,
+  candidateIndex = 0,
+}: EditorScreenProps) {
   const [detections, setDetections] = useState<AppDetection[]>(
     ensureUniqueDetectionIds(data.detections),
   )
@@ -316,10 +327,17 @@ export function EditorScreen({ data, onReset, apiKey, model, isLite }: EditorScr
   // eslint-disable-next-line react-hooks/exhaustive-deps -- 毎レンダー作り直し、ショートカットの effect も毎回最新のハンドラへ張り替える（useCallback にすると依存の取りこぼしで古い本文をコピーしうる）
   const handleCopy = () => {
     navigator.clipboard.writeText(viewMode === 'ai' && aiResult ? aiResult : redacted)
+    countStep('export')
     setCopied(true)
     setTimeout(() => setCopied(false), 2000)
   }
-  const baseName = data.file_name.replace(/\.[^.]+$/, '') + '_redacted_' + fileTimestamp()
+  // 元のファイル名には氏名が入ることが多いので、書き出しにも AI への送信にも使わない
+  const baseName = useMemo(
+    () => anonymousBaseName(data.file_name, candidateIndex),
+    [data.file_name, candidateIndex],
+  )
+
+  const findNames = useCallback((text: string) => findNamesIn(text, detections), [detections])
 
   // ── アドバイザーチャット ──
   const [advisorPresets] = useState<AdvisorPreset[]>(() => ADVISOR_PRESETS)
@@ -331,7 +349,7 @@ export function EditorScreen({ data, onReset, apiKey, model, isLite }: EditorScr
         originalText: data.fullText || data.text_preview,
         redactedText: redacted,
         detections,
-        fileName: data.file_name,
+        fileName: baseName,
         // AnalysisResult は format を持たない（形式名は file_format）ので、常に既定の 'text' になる
         format: 'text',
         pageCount: data.page_count ?? undefined,
@@ -340,7 +358,7 @@ export function EditorScreen({ data, onReset, apiKey, model, isLite }: EditorScr
     } catch {
       return `【経歴書テキスト】\n${(advisorUseRedacted ? redacted : data.fullText || data.text_preview).slice(0, 6000)}`
     }
-  }, [data, detections, redacted, advisorUseRedacted])
+  }, [data, detections, redacted, advisorUseRedacted, baseName])
 
   const handleAdvisorSend = useCallback(
     async (overridePrompt?: string, presetId?: string) => {
@@ -483,8 +501,8 @@ export function EditorScreen({ data, onReset, apiKey, model, isLite }: EditorScr
       meta: {
         fileName: data.file_name,
         maskCount: enabledCount,
-        xlMeta: data.xlMeta?.map((sh) => ({
-          sheetName: sh.sheetName,
+        xlMeta: data.xlMeta?.map((sh, i) => ({
+          sheetName: safeSheetName(sh.sheetName, i, detections),
           aoa: sh.aoa.map((r) =>
             r.map((c) => applyRedaction(String(c ?? ''), detections, data.maskOpts)),
           ),
@@ -548,7 +566,7 @@ export function EditorScreen({ data, onReset, apiKey, model, isLite }: EditorScr
   // 共通エクスポートヘルパー
   const exportPrintPDF = useCallback(() => {
     const src = editedText ?? redacted
-    const html = generatePDFHTML(src, previewFontType)
+    const html = withDocumentTitle(generatePDFHTML(src, previewFontType), baseName)
     const printHTML = html.replace(
       '</body>',
       `<script>window.onload=function(){window.print();setTimeout(()=>{window.close()},1000)}</script></body>`,
@@ -558,11 +576,12 @@ export function EditorScreen({ data, onReset, apiKey, model, isLite }: EditorScr
     const win = window.open(url, '_blank')
     if (win) win.focus()
     setTimeout(() => URL.revokeObjectURL(url), 60000)
-  }, [editedText, redacted, previewFontType])
+    countStep('export')
+  }, [editedText, redacted, previewFontType, baseName])
 
   const exportHTML = useCallback(() => {
     const src = editedText ?? redacted
-    const html = generatePDFHTML(src, previewFontType)
+    const html = withDocumentTitle(generatePDFHTML(src, previewFontType), baseName)
     const blob = new Blob([html], { type: 'text/html;charset=utf-8' })
     const a = document.createElement('a')
     const url = URL.createObjectURL(blob)
@@ -572,6 +591,7 @@ export function EditorScreen({ data, onReset, apiKey, model, isLite }: EditorScr
     a.click()
     document.body.removeChild(a)
     URL.revokeObjectURL(url)
+    countStep('export')
   }, [editedText, redacted, previewFontType, baseName])
 
   // エディタ用キーボードショートカット
@@ -686,7 +706,7 @@ export function EditorScreen({ data, onReset, apiKey, model, isLite }: EditorScr
 
   const exportWord = useCallback(() => {
     const src = editedText ?? redacted
-    const html = generatePDFHTML(src, previewFontType)
+    const html = withDocumentTitle(generatePDFHTML(src, previewFontType), baseName)
     const wordHTML = html
       .replace('<!DOCTYPE html>', '')
       .replace(
@@ -706,6 +726,7 @@ export function EditorScreen({ data, onReset, apiKey, model, isLite }: EditorScr
     a.click()
     document.body.removeChild(a)
     URL.revokeObjectURL(url)
+    countStep('export')
   }, [editedText, redacted, previewFontType, baseName])
 
   const focusDetection = useCallback((id: string) => {
@@ -1130,6 +1151,7 @@ export function EditorScreen({ data, onReset, apiKey, model, isLite }: EditorScr
             baseName={preview.baseName}
             editable={preview.editable}
             meta={preview.meta}
+            findNames={findNames}
             onClose={() => setPreview(null)}
             onContentChange={preview.onContentChange}
           />
@@ -3301,6 +3323,7 @@ export function EditorScreen({ data, onReset, apiKey, model, isLite }: EditorScr
           baseName={preview.baseName}
           editable={preview.editable}
           meta={preview.meta}
+          findNames={findNames}
           onClose={() => setPreview(null)}
           onContentChange={preview.onContentChange}
         />

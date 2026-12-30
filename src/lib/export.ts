@@ -3,7 +3,7 @@
 // ブラウザでダウンロード（PDF は新しいタブで印刷ダイアログ）させる。
 
 import * as XLSX from 'xlsx'
-import { generatePDFHTML } from './resume-html'
+import { generatePDFHTML, withDocumentTitle } from './resume-html'
 
 export type ExportFormat = 'txt' | 'md' | 'csv' | 'xlsx' | 'pdf' | 'docx'
 
@@ -176,11 +176,14 @@ export function generateExport(
     }
     case 'pdf': {
       const doc = `# ${baseName}\n\n**出力日時:** ${ts}\n\n---\n\n${content}`
-      const html = generatePDFHTML(doc, 'gothic', {
-        stripRedactions: false,
-        highlightRedactions: true,
-        removeRedactionOnlyLines: false,
-      })
+      const html = withDocumentTitle(
+        generatePDFHTML(doc, 'gothic', {
+          stripRedactions: false,
+          highlightRedactions: true,
+          removeRedactionOnlyLines: false,
+        }),
+        baseName,
+      )
       const printHTML = html.replace(
         '</body>',
         `<script>window.onload=function(){window.print();setTimeout(()=>{window.close()},1000)}<\/script></body>`,

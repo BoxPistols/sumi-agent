@@ -1500,6 +1500,39 @@
   flex-shrink: 0;
 }
 
+.preview-name-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 10px;
+}
+
+.preview-name-input {
+  flex: 1 1 220px;
+  min-width: 0;
+  max-width: 360px;
+  padding: 6px 10px;
+  border: 1px solid var(--rp-border);
+  border-radius: 8px;
+  background: var(--rp-surface);
+  color: var(--rp-text);
+  font-family: var(--rp-font);
+  font-size: 13px;
+}
+
+.preview-name-ext {
+  font-size: 12px;
+  color: var(--rp-text2);
+}
+
+.preview-name-warn {
+  flex-basis: 100%;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--rp-warn);
+}
+
 .preview-fmt-btn {
   padding: 5px 12px;
   border-radius: 7px;
@@ -3069,8 +3102,8 @@
   justify-content: center;
   gap: 12px;
   padding: 6px 16px;
-  font-size: 11px;
-  color: var(--rp-text3);
+  font-size: 12px;
+  color: var(--rp-text2);
   background: var(--rp-bg);
   border-top: 1px solid var(--rp-border);
   z-index: 10;
@@ -3080,7 +3113,7 @@
   .app-footer {
     gap: 6px;
     padding: 6px 12px;
-    font-size: 10px;
+    font-size: 12px;
     flex-wrap: wrap;
   }
 }
@@ -3093,7 +3126,7 @@
 }
 
 .app-footer-link {
-  color: var(--rp-text3);
+  color: var(--rp-text2);
   text-decoration: none;
   display: flex;
   align-items: center;
@@ -3103,6 +3136,10 @@
 
 .app-footer-link:hover {
   color: var(--rp-text);
+}
+
+.app-footer-usage {
+  color: var(--rp-text2);
 }
 
 /* ═══ Upload: Lite の Pro 誘導（設定カードの外・控えめな一行） ═══ */

@@ -214,3 +214,9 @@ strong{font-weight:700}
 @media print{body{-webkit-print-color-adjust:exact;print-color-adjust:exact}}
 </style></head><body><div class="page"><div class="body">${body}</div></div></body></html>`
 }
+
+/** ブラウザの「PDFとして保存」で、書き出し名が初期値になるよう <title> を差し替える */
+export function withDocumentTitle(html: string, title: string): string {
+  const esc = title.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+  return html.replace(/<title>[^<]*<\/title>/, () => `<title>${esc}</title>`)
+}
