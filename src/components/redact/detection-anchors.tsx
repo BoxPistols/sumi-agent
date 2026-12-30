@@ -43,7 +43,7 @@ export function renderTextWithDetectionAnchors(
     padding: '1px 6px',
     borderRadius: 4,
     fontWeight: 600,
-    fontSize: '0.92em',
+    fontSize: 12,
   }
   const rawHitStyle: CSSProperties = {
     background: 'rgba(76,133,246,0.16)',

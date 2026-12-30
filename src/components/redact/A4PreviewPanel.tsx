@@ -121,14 +121,14 @@ export function A4PreviewPanel({
             if (onFocusDet) onFocusDet(d?.id)
           }}
           style={{
-            background: `${meta.color}18`,
-            color: meta.color,
+            // 紙は常に白なので、文字はテーマに関係なく濃い色にする
+            background: '#eeece9',
+            color: '#1c1917',
             padding: '1px 5px',
             borderRadius: 3,
             fontWeight: 600,
-            fontSize: '0.92em',
+            fontSize: 12,
             cursor: 'pointer',
-            borderBottom: `2px solid ${meta.color}40`,
             ...anim,
           }}
         >

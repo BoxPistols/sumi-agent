@@ -51,6 +51,7 @@ function entry(
     id,
     file: new File(['x'], `${id}.txt`),
     fileName: `${id}.txt`,
+    candidateIndex: 0,
     status,
     stage: '',
     progress: 0,

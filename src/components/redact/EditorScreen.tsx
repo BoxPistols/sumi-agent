@@ -12,6 +12,10 @@ import s from '@/app/redact-pro.module.css'
 import { A4PreviewPanel } from '@/components/redact/A4PreviewPanel'
 import { AIPanel } from '@/components/redact/AIPanel'
 import { DesignExportModal } from '@/components/redact/DesignExportModal'
+import { ReviewQueue } from '@/components/redact/ReviewQueue'
+import { SelectionBar } from '@/components/redact/SelectionBar'
+import reviewStyles from '@/components/redact/review.module.css'
+import { needsReview, pendingReviewCount } from '@/lib/review'
 import { DiffView } from '@/components/redact/DiffView'
 import { PreviewModal, type PreviewMeta } from '@/components/redact/PreviewModal'
 import { renderTextWithDetectionAnchors } from '@/components/redact/detection-anchors'
@@ -21,7 +25,7 @@ import type { AdvisorMessage, AdvisorPreset } from '@/lib/advisor/types'
 import type { CostAlert } from '@/lib/advisor/model-selector'
 import { notifyRateLimit, onRateLimitUpdate, type RateLimitInfo } from '@/lib/ai/client'
 import { ensureUniqueDetectionIds } from '@/lib/ai/tasks'
-import type { AnalysisResult } from '@/lib/app-types'
+import type { AnalysisResult, ReviewState } from '@/lib/app-types'
 import { fileTimestamp } from '@/lib/export'
 import { anonymousBaseName, findNamesIn, safeSheetName } from '@/lib/export-name'
 import {
@@ -35,11 +39,13 @@ import { PH_RE, applyRedaction, type AppDetection } from '@/lib/redact-engine'
 import { generatePDFHTML, withDocumentTitle, type FontType } from '@/lib/resume-html'
 import { simpleMarkdown } from '@/lib/simple-markdown'
 import { C, T } from '@/lib/theme'
-import { launchTour } from '@/lib/tour'
 import { countStep } from '@/lib/usage'
 import { CATEGORIES, LAYOUT_PRESETS, type CategoryMeta, type LayoutPreset } from '@/lib/ui-config'
 
 export interface EditorScreenProps {
+  onReviewChange?: (review: ReviewState) => void
+  /** 次のタブへ移る。渡さないときは、取り込み画面へ戻って次の候補者を始める */
+  onNext?: () => void
   /** 書き出す名前の「候補者A」を決める番号（複数ファイルではタブの並び順） */
   candidateIndex?: number
   data: AnalysisResult
@@ -75,6 +81,8 @@ interface EditorPreviewState {
   title: string
   content: string
   baseName: string
+  /** 候補者の書類を渡すための書き出し（検出レポートでは false） */
+  handoff?: boolean
   editable?: boolean
   meta?: PreviewMeta
   onContentChange?: (content: string) => void
@@ -103,7 +111,16 @@ export function EditorScreen({
   model,
   isLite,
   candidateIndex = 0,
+  onReviewChange,
+  onNext,
 }: EditorScreenProps) {
+  const [decidedIds, setDecidedIds] = useState<ReadonlySet<string>>(
+    () => new Set(data.reviewedIds ?? []),
+  )
+  const [mobilePane, setMobilePane] = useState<'text' | 'list'>('text')
+  const textRef = useRef<HTMLPreElement>(null)
+  // 本文は最後まで表示する（先頭だけだと、後半の見落としに気づけない）
+  const reviewText = data.fullText || data.text_preview
   const [detections, setDetections] = useState<AppDetection[]>(
     ensureUniqueDetectionIds(data.detections),
   )
@@ -137,22 +154,13 @@ export function EditorScreen({
   const [aiRateLimit, setAiRateLimit] = useState<RateLimitInfo | null>(null)
   useEffect(() => onRateLimitUpdate((rl) => setAiRateLimit(rl)), [])
   const advisorEndRef = useRef<HTMLDivElement>(null)
-  // EditorScreen 初回ツアー
+  const reviewChangeRef = useRef(onReviewChange)
   useEffect(() => {
-    const done = localStorage.getItem('rp_tour_editor_done')
-    if (done) return
-    const timer = setTimeout(async () => {
-      try {
-        const { EDITOR_STEPS_LITE, EDITOR_STEPS_PRO, LS_TOUR_EDITOR_DONE } =
-          await import('@/lib/intro-steps')
-        await launchTour(isLite ? EDITOR_STEPS_LITE : EDITOR_STEPS_PRO, LS_TOUR_EDITOR_DONE)
-      } catch (e) {
-        console.warn('editor tour failed:', e)
-      }
-    }, 800)
-    return () => clearTimeout(timer)
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- ツアーはマウント時に 1 回だけ。isLite の切替で再起動しない
-  }, [])
+    reviewChangeRef.current = onReviewChange
+  })
+  useEffect(() => {
+    reviewChangeRef.current?.({ detections, reviewedIds: [...decidedIds] })
+  }, [detections, decidedIds])
   const [editMode, setEditMode] = useState(false)
   const [editedText, setEditedText] = useState<string | null>(null)
   // 確認ステップはテキスト+検出リストに集中させる（A4プレビューは「整える」ステップが主役）
@@ -211,12 +219,16 @@ export function EditorScreen({
     data.rawText && data.rawText !== data.fullText && data.rawText !== data.text_preview
 
   const [editorCustomInput, setEditorCustomInput] = useState('')
-  const addCustomKeyword = (kw: string) => {
+  /** remember: 次回以降も隠す。本文から選んだ文字は候補者の情報を含みうるので保存しない */
+  const addCustomKeyword = (kw: string, remember: boolean) => {
     if (!kw || kw.length < 1) return
     const text = data.fullText || data.text_preview
     if (!text.includes(kw)) return
-    const exists = detections.some((d) => d.type === 'custom_keyword' && d.value === kw)
-    if (exists) return
+    const same = detections.find((d) => d.value === kw)
+    if (same) {
+      setDetections((p) => p.map((d) => (d.value === kw ? { ...d, enabled: true } : d)))
+      if (!remember) return
+    }
     const newDet: AppDetection = {
       id: `ck_ed_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
       type: 'custom_keyword',
@@ -227,7 +239,8 @@ export function EditorScreen({
       confidence: 1.0,
       enabled: true,
     }
-    setDetections((p) => [...p, newDet])
+    if (!same) setDetections((p) => [...p, newDet])
+    if (!remember) return
     // localStorageにも保存
     try {
       const raw = localStorage.getItem('rp_custom_keywords')
@@ -300,13 +313,22 @@ export function EditorScreen({
     }
   }, []) // eslint-disable-line react-hooks/exhaustive-deps -- マウント時に 1 回だけ引き継ぐ（data が変わるときは key で再マウントされる）
 
-  const toggle = (id: string) =>
+  const toggle = (id: string) => {
     setDetections((p) => p.map((d) => (d.id === id ? { ...d, enabled: !d.enabled } : d)))
+    // 一覧で切り替えたものは、確かめたものとして扱う
+    setDecidedIds((p) => new Set(p).add(id))
+  }
   const setCatEnabled = (cat: string, en: boolean) =>
     setDetections((p) => p.map((d) => (d.category === cat ? { ...d, enabled: en } : d)))
   const enableAll = () => setDetections((p) => p.map((d) => ({ ...d, enabled: true })))
   const disableAll = () => setDetections((p) => p.map((d) => ({ ...d, enabled: false })))
   const enabledCount = detections.filter((d) => d.enabled).length
+  const reviewItems = detections.filter(needsReview)
+  const pendingReview = pendingReviewCount(detections, decidedIds)
+  const decideReview = (id: string, hide: boolean) => {
+    setDetections((p) => p.map((d) => (d.id === id ? { ...d, enabled: hide } : d)))
+    setDecidedIds((p) => new Set(p).add(id))
+  }
   const filtered = detections.filter((d) => {
     if (filterCat !== 'all' && d.category !== filterCat) return false
     if (filterSrc !== 'all' && d.source !== filterSrc) return false
@@ -322,8 +344,8 @@ export function EditorScreen({
       : viewMode === 'raw' && hasRawText
         ? data.rawText
         : showRedacted
-          ? applyRedaction(data.text_preview, detections, data.maskOpts)
-          : data.text_preview
+          ? applyRedaction(reviewText, detections, data.maskOpts)
+          : reviewText
   // eslint-disable-next-line react-hooks/exhaustive-deps -- 毎レンダー作り直し、ショートカットの effect も毎回最新のハンドラへ張り替える（useCallback にすると依存の取りこぼしで古い本文をコピーしうる）
   const handleCopy = () => {
     navigator.clipboard.writeText(viewMode === 'ai' && aiResult ? aiResult : redacted)
@@ -338,6 +360,8 @@ export function EditorScreen({
   )
 
   const findNames = useCallback((text: string) => findNamesIn(text, detections), [detections])
+
+  const handoff = { pending: pendingReview, hasNext: !!onNext, onNext: onNext ?? onReset }
 
   // ── アドバイザーチャット ──
   const [advisorPresets] = useState<AdvisorPreset[]>(() => ADVISOR_PRESETS)
@@ -497,9 +521,10 @@ export function EditorScreen({
       title: 'マスキング済みテキスト',
       content: editedText ?? (viewMode === 'ai' && aiResult ? aiResult : redacted),
       baseName,
+      handoff: true,
       editable: true,
       meta: {
-        fileName: data.file_name,
+        fileName: baseName,
         maskCount: enabledCount,
         xlMeta: data.xlMeta?.map((sh, i) => ({
           sheetName: safeSheetName(sh.sheetName, i, detections),
@@ -734,6 +759,7 @@ export function EditorScreen({
     setFocusPulse((p) => p + 1)
     setViewMode('original')
     setEditMode(false)
+    setMobilePane('text')
   }, [])
 
   useEffect(() => {
@@ -743,7 +769,7 @@ export function EditorScreen({
       const el = document.querySelector(`[data-det-id="${focusDetId}"]`)
       if (el && el.scrollIntoView) el.scrollIntoView({ behavior: 'smooth', block: 'center' })
     })
-  }, [focusDetId, focusPulse, viewMode, showRedacted])
+  }, [focusDetId, focusPulse, viewMode, showRedacted, mobilePane])
 
   function renderText(text: string): ReactNode {
     if (!showRedacted && viewMode !== 'ai') return text
@@ -878,7 +904,7 @@ export function EditorScreen({
         style={{
           display: 'flex',
           flexDirection: 'column',
-          height: 'calc(100vh - 52px - 40px - 36px)',
+          height: 'calc(100vh - 52px - 40px - 36px - var(--rp-tabs-height, 0px))',
           minHeight: 0,
           fontFamily: T.font,
           background: T.bg,
@@ -1152,6 +1178,7 @@ export function EditorScreen({
             editable={preview.editable}
             meta={preview.meta}
             findNames={findNames}
+            handoff={preview.handoff ? handoff : undefined}
             onClose={() => setPreview(null)}
             onContentChange={preview.onContentChange}
           />
@@ -1166,11 +1193,28 @@ export function EditorScreen({
       style={{
         display: 'grid',
         gridTemplateColumns: gridCols,
-        height: 'calc(100vh - 52px - 40px - 36px)',
+        height: 'calc(100vh - 52px - 40px - 36px - var(--rp-tabs-height, 0px))',
         fontFamily: T.font,
         transition: presetTransRef.current ? 'grid-template-columns .2s ease' : undefined,
       }}
+      data-pane={mobilePane}
     >
+      <div className={reviewStyles.panes} role="group" aria-label="表示の切り替え">
+        <button
+          type="button"
+          aria-pressed={mobilePane === 'text'}
+          onClick={() => setMobilePane('text')}
+        >
+          本文
+        </button>
+        <button
+          type="button"
+          aria-pressed={mobilePane === 'list'}
+          onClick={() => setMobilePane('list')}
+        >
+          一覧{pendingReview > 0 ? `（要確認 ${pendingReview}）` : `（${detections.length}）`}
+        </button>
+      </div>
       <div
         className="rp-editor-left"
         style={{
@@ -1198,7 +1242,7 @@ export function EditorScreen({
               </Badge>
             )}
             {data.isDemo && (
-              <Badge color={C.amber} bg={C.amberDim}>
+              <Badge color={T.warn} bg={C.amberDim}>
                 サンプル
               </Badge>
             )}
@@ -1604,9 +1648,10 @@ export function EditorScreen({
               flexWrap: 'wrap',
               flexShrink: 0,
             }}
+            className="rp-cat-bar"
           >
             <span
-              style={{ fontSize: 11, color: T.text3, fontWeight: 600, marginRight: 4 }}
+              style={{ fontSize: 12, color: T.text3, fontWeight: 600, marginRight: 4 }}
               title="種類ごとにマスクをまとめてON/OFFできます"
             >
               カテゴリごとにマスク
@@ -1632,10 +1677,10 @@ export function EditorScreen({
                     border: `1px solid ${allOn ? `${meta.color}30` : T.border}`,
                     background: allOn ? `${meta.color}14` : 'transparent',
                     cursor: 'pointer',
-                    fontSize: 11,
+                    fontSize: 12,
                     fontWeight: allOn ? 600 : 400,
                     fontFamily: T.font,
-                    color: allOn ? meta.color : T.text3,
+                    color: allOn ? T.text : T.text2,
                     transition: 'all .15s',
                     display: 'flex',
                     alignItems: 'center',
@@ -1652,7 +1697,7 @@ export function EditorScreen({
                     }}
                   />
                   {meta.label}
-                  <span style={{ fontSize: 10, opacity: 0.7 }}>
+                  <span style={{ fontSize: 12, opacity: 0.7 }}>
                     ({cc.enabled}/{cc.total})
                   </span>
                 </button>
@@ -1670,7 +1715,7 @@ export function EditorScreen({
                 border: `1px solid ${T.border}`,
                 background: 'transparent',
                 cursor: 'pointer',
-                fontSize: 11,
+                fontSize: 12,
                 fontFamily: T.font,
                 color: T.text3,
               }}
@@ -1688,7 +1733,7 @@ export function EditorScreen({
                 border: `1px solid ${T.border}`,
                 background: 'transparent',
                 cursor: 'pointer',
-                fontSize: 11,
+                fontSize: 12,
                 fontFamily: T.font,
                 color: T.text3,
               }}
@@ -1752,19 +1797,19 @@ export function EditorScreen({
           </div>
         ) : showDiff ? (
           <DiffView
-            original={data.text_preview}
-            modified={applyRedaction(data.text_preview, detections, data.maskOpts)}
+            original={reviewText}
+            modified={applyRedaction(reviewText, detections, data.maskOpts)}
             label="マスキング変更"
           />
         ) : viewMode === 'raw-diff' && hasRawText ? (
           <DiffView
-            original={data.rawText.slice(0, 8000)}
-            modified={data.text_preview}
+            original={data.rawText}
+            modified={reviewText}
             label="AI テキスト再構成（抽出したまま → 整形後）"
           />
         ) : showAiDiff && aiResult ? (
           <DiffView
-            original={applyRedaction(data.text_preview, detections, data.maskOpts)}
+            original={applyRedaction(reviewText, detections, data.maskOpts)}
             modified={aiResult}
             label="AI整形変更"
           />
@@ -1790,20 +1835,29 @@ export function EditorScreen({
             />
           </div>
         ) : (
-          <div className={s['ed-text-view']}>
-            <pre className={s['ed-text-pre']}>
-              {viewMode === 'original'
-                ? renderTextWithDetectionAnchors(
-                    data.text_preview,
-                    detections,
-                    data.maskOpts,
-                    showRedacted,
-                    focusDetId,
-                    focusPulse,
-                  )
-                : renderText(displayText)}
-            </pre>
-          </div>
+          <>
+            <div className={s['ed-text-view']}>
+              <pre ref={textRef} className={s['ed-text-pre']}>
+                {viewMode === 'original'
+                  ? renderTextWithDetectionAnchors(
+                      reviewText,
+                      detections,
+                      data.maskOpts,
+                      showRedacted,
+                      focusDetId,
+                      focusPulse,
+                    )
+                  : renderText(displayText)}
+              </pre>
+            </div>
+            {viewMode === 'original' && (
+              <SelectionBar
+                target={textRef}
+                text={reviewText}
+                onHide={(value) => addCustomKeyword(value, false)}
+              />
+            )}
+          </>
         )}
       </div>
       {/* Divider: Left ↔ Center */}
@@ -2054,7 +2108,7 @@ export function EditorScreen({
           <Badge
             color={enabledCount > 0 ? T.green : T.amber}
             bg={enabledCount > 0 ? T.greenDim : T.amberDim}
-            style={{ writingMode: 'horizontal-tb', fontSize: 11, padding: '2px 6px' }}
+            style={{ writingMode: 'horizontal-tb', fontSize: 12, padding: '2px 6px' }}
           >
             {enabledCount}/{detections.length}
           </Badge>
@@ -2149,7 +2203,7 @@ export function EditorScreen({
             overflow: 'hidden',
           }}
         >
-          <div className={s['ed-det-header']}>
+          <div className={`rp-pane-list ${s['ed-det-header']}`}>
             <div className={s['ed-det-top']} style={{ marginBottom: isLite ? 8 : 4 }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                 {isLite && (
@@ -2192,11 +2246,17 @@ export function EditorScreen({
                 )}
               </div>
             </div>
+            <ReviewQueue
+              items={reviewItems}
+              decidedIds={decidedIds}
+              text={reviewText}
+              onDecide={decideReview}
+              onLocate={focusDetection}
+              onRestart={() => setDecidedIds(new Set())}
+            />
             {showReviewHint && (
               <div className={s['ed-review-hint']} role="note">
-                <span>
-                  スイッチがオンの項目がマスクされます。残したい情報はオフにしてください。項目をクリックすると本文の該当箇所へ移動します。
-                </span>
+                <span>オンの項目がマスクされます。項目を押すと、本文の場所を表示します。</span>
                 <button
                   type="button"
                   onClick={dismissReviewHint}
@@ -2281,7 +2341,7 @@ export function EditorScreen({
                 </span>
                 <span
                   style={{
-                    fontSize: 10,
+                    fontSize: 12,
                     padding: '2px 8px',
                     borderRadius: 4,
                     background: sideSettingsOpen ? 'transparent' : T.accentDim,
@@ -2299,7 +2359,7 @@ export function EditorScreen({
                 <div style={{ marginBottom: 12 }}>
                   <div
                     style={{
-                      fontSize: 11,
+                      fontSize: 12,
                       fontWeight: 600,
                       color: T.text3,
                       marginBottom: 6,
@@ -2475,14 +2535,18 @@ export function EditorScreen({
                     value={editorCustomInput}
                     onChange={(e) => setEditorCustomInput(e.target.value)}
                     onKeyDown={(e) => {
-                      if (e.key === 'Enter' && editorCustomInput.trim()) {
+                      if (
+                        e.key === 'Enter' &&
+                        (e.metaKey || e.ctrlKey) &&
+                        editorCustomInput.trim()
+                      ) {
                         e.preventDefault()
-                        addCustomKeyword(editorCustomInput.trim())
+                        addCustomKeyword(editorCustomInput.trim(), true)
                         setEditorCustomInput('')
                       }
                     }}
-                    placeholder="+ カスタムキーワード追加"
-                    aria-label="カスタムキーワード追加"
+                    placeholder="必ず隠す言葉（⌘/Ctrl+Enterで追加）"
+                    aria-label="必ず隠す言葉を追加"
                     style={{
                       flex: 1,
                       padding: '5px 10px',
@@ -2499,14 +2563,14 @@ export function EditorScreen({
                     type="button"
                     onClick={() => {
                       if (editorCustomInput.trim()) {
-                        addCustomKeyword(editorCustomInput.trim())
+                        addCustomKeyword(editorCustomInput.trim(), true)
                         setEditorCustomInput('')
                       }
                     }}
                     disabled={!editorCustomInput.trim()}
                     style={{
                       padding: '5px 12px',
-                      fontSize: 11,
+                      fontSize: 12,
                       fontWeight: 600,
                       borderRadius: 6,
                       border: 'none',
@@ -2535,7 +2599,7 @@ export function EditorScreen({
                             gap: 3,
                             padding: '2px 8px',
                             borderRadius: 4,
-                            fontSize: 10,
+                            fontSize: 12,
                             background: d.enabled ? `${CATEGORIES.custom.color}18` : 'transparent',
                             color: d.enabled ? CATEGORIES.custom.color : T.text3,
                             border: `1px solid ${d.enabled ? `${CATEGORIES.custom.color}30` : T.border}`,
@@ -2546,7 +2610,9 @@ export function EditorScreen({
                           title={d.enabled ? 'クリックで無効' : 'クリックで有効'}
                         >
                           {d.value}
-                          <span style={{ fontSize: 8, opacity: 0.7 }}>{d.enabled ? '●' : '○'}</span>
+                          <span style={{ fontSize: 12, opacity: 0.7 }}>
+                            {d.enabled ? '●' : '○'}
+                          </span>
                         </span>
                       ))}
                     </div>
@@ -2555,7 +2621,7 @@ export function EditorScreen({
               </div>
             )}
           </div>
-          <div data-intro="detection-list" className={s['ed-det-list']}>
+          <div data-intro="detection-list" className={`rp-pane-list ${s['ed-det-list']}`}>
             {filtered.length === 0 ? (
               <div className={s['ed-det-empty']}>
                 <p style={{ fontSize: 12 }}>該当する検出結果がありません</p>
@@ -2586,7 +2652,7 @@ export function EditorScreen({
                         }
                       }}
                       className={s['ed-cat-header']}
-                      style={{ color: meta.color }}
+                      style={{ color: T.text }}
                     >
                       <span
                         style={{
@@ -2678,7 +2744,7 @@ export function EditorScreen({
                                   color={T.warn}
                                   bg={T.amberDim}
                                   style={{
-                                    fontSize: 11,
+                                    fontSize: 12,
                                     padding: '0px 5px',
                                   }}
                                 >
@@ -2791,7 +2857,7 @@ export function EditorScreen({
                   padding: '8px 14px',
                   background: T.accentDim,
                   borderBottom: `1px solid ${T.border}`,
-                  fontSize: 11,
+                  fontSize: 12,
                   color: T.text2,
                   display: 'flex',
                   alignItems: 'center',
@@ -2809,7 +2875,7 @@ export function EditorScreen({
                   padding: '8px 14px',
                   background: '#dc262618',
                   borderBottom: `1px solid #dc262640`,
-                  fontSize: 11,
+                  fontSize: 12,
                   color: '#ef4444',
                   display: 'flex',
                   alignItems: 'center',
@@ -2830,7 +2896,7 @@ export function EditorScreen({
                   padding: '8px 14px',
                   background: '#78350f18',
                   borderBottom: `1px solid #92400e40`,
-                  fontSize: 11,
+                  fontSize: 12,
                   color: T.amber || '#f59e0b',
                   display: 'flex',
                   alignItems: 'center',
@@ -2852,7 +2918,7 @@ export function EditorScreen({
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'space-between',
-                fontSize: 11,
+                fontSize: 12,
                 color: T.text3,
                 flexShrink: 0,
               }}
@@ -2870,7 +2936,7 @@ export function EditorScreen({
                     }
                     style={{
                       padding: '2px 8px',
-                      fontSize: 11,
+                      fontSize: 12,
                       fontWeight: advisorModelMode === m ? 600 : 400,
                       color: advisorModelMode === m ? T.accent : T.text3,
                       background: advisorModelMode === m ? T.accentDim : 'transparent',
@@ -2954,11 +3020,11 @@ export function EditorScreen({
                         }}
                       />
                     </span>
-                    <span style={{ fontSize: 11, fontWeight: 600, color: T.text }}>
+                    <span style={{ fontSize: 12, fontWeight: 600, color: T.text }}>
                       マスク済みテキストで分析
                     </span>
                   </label>
-                  <div style={{ fontSize: 10, color: T.text3, lineHeight: 1.4 }}>
+                  <div style={{ fontSize: 12, color: T.text3, lineHeight: 1.4 }}>
                     {advisorUseRedacted
                       ? 'ON: 個人情報をマスクしてAIに送信（フリーランス向け）'
                       : 'OFF: 元テキストで高精度分析（正社員紹介向け）'}
@@ -2985,7 +3051,7 @@ export function EditorScreen({
                           title={p.desc}
                           style={{
                             padding: '6px 8px',
-                            fontSize: 11,
+                            fontSize: 12,
                             fontWeight: 500,
                             color: T.text,
                             background: T.surface,
@@ -3019,7 +3085,7 @@ export function EditorScreen({
                   {showJobInput && (
                     <div style={{ marginTop: 4 }}>
                       <div
-                        style={{ fontSize: 10, color: T.text3, lineHeight: 1.4, marginBottom: 4 }}
+                        style={{ fontSize: 12, color: T.text3, lineHeight: 1.4, marginBottom: 4 }}
                       >
                         求人票テキストを貼り付けて、経歴書との適合度を分析します。
                       </div>
@@ -3032,7 +3098,7 @@ export function EditorScreen({
                           minHeight: 60,
                           maxHeight: 120,
                           padding: '6px 8px',
-                          fontSize: 11,
+                          fontSize: 12,
                           color: T.text,
                           background: T.surface,
                           border: `1px solid ${T.border}`,
@@ -3052,7 +3118,7 @@ export function EditorScreen({
                           marginTop: 4,
                           width: '100%',
                           padding: '5px 8px',
-                          fontSize: 11,
+                          fontSize: 12,
                           fontWeight: 600,
                           color: !jobDescription.trim() ? T.text3 : '#fff',
                           background: !jobDescription.trim() ? T.surface : T.accent,
@@ -3064,7 +3130,7 @@ export function EditorScreen({
                       >
                         マッチング分析を実行
                       </button>
-                      <div style={{ fontSize: 9, color: T.text3, lineHeight: 1.4, marginTop: 4 }}>
+                      <div style={{ fontSize: 12, color: T.text3, lineHeight: 1.4, marginTop: 4 }}>
                         {advisorUseRedacted
                           ? '個人情報はマスク済みでAIに送信されます。求人票はそのまま送信されます。'
                           : '経歴書は元テキストのまま送信されます。個人情報を保護する場合は上のトグルをONに。'}
@@ -3130,7 +3196,7 @@ export function EditorScreen({
             {advisorDraft && (
               <div
                 style={{
-                  fontSize: 10,
+                  fontSize: 12,
                   color: '#22c55e',
                   fontWeight: 500,
                   textAlign: 'center',
@@ -3167,7 +3233,7 @@ export function EditorScreen({
                     style={{
                       flex: 1,
                       padding: '6px 8px',
-                      fontSize: 11,
+                      fontSize: 12,
                       fontWeight: advisorInputMode === tab.id ? 700 : 500,
                       color:
                         advisorInputMode === tab.id
@@ -3324,6 +3390,7 @@ export function EditorScreen({
           editable={preview.editable}
           meta={preview.meta}
           findNames={findNames}
+          handoff={preview.handoff ? handoff : undefined}
           onClose={() => setPreview(null)}
           onContentChange={preview.onContentChange}
         />

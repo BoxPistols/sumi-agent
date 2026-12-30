@@ -35,9 +35,8 @@ export const UPLOAD_STEPS_LITE: IntroStep[] = [
   },
   {
     element: '[data-intro="mask-presets"]',
-    title: 'マスクする項目',
-    intro:
-      '「基本」「標準」「厳格」の3段階。迷ったら「標準」のままでOK。あとから確認画面でも個別に変えられます。',
+    title: 'だれに渡しますか',
+    intro: '渡す相手を選ぶと、隠す項目が決まります。あとから確認画面で1件ずつ変えられます。',
     position: 'bottom',
   },
   {
@@ -49,7 +48,7 @@ export const UPLOAD_STEPS_LITE: IntroStep[] = [
   {
     element: '[data-intro="edition-toggle"]',
     title: 'Lite / Pro 切替',
-    intro: 'Pro版に切り替えるとAI検出、URL取込、バッチ処理などが使えます。',
+    intro: 'Pro版に切り替えるとAI検出、URL取込、経歴書の改善相談などが使えます。',
     position: 'bottom',
   },
 ]
@@ -73,8 +72,8 @@ export const UPLOAD_STEPS_PRO: IntroStep[] = [
   },
   {
     element: '[data-intro="mask-presets"]',
-    title: 'マスクする項目',
-    intro: '基本・標準・厳格の3段階。迷ったら「標準」のままでOK。',
+    title: 'だれに渡しますか',
+    intro: '渡す相手を選ぶと、隠す項目が決まります。',
     position: 'bottom',
   },
   {
@@ -91,8 +90,8 @@ export const UPLOAD_STEPS_PRO: IntroStep[] = [
   },
   {
     element: '[data-intro="custom-keywords"]',
-    title: 'カスタムキーワード',
-    intro: '任意の文字列を追加でマスキング対象に指定できます。',
+    title: '必ず隠す言葉',
+    intro: '毎回隠したい言葉を登録できます。このブラウザにだけ保存します。',
     position: 'bottom',
   },
   {
@@ -267,7 +266,7 @@ export const PRO_SWITCH_STEPS: IntroStep[] = [
   },
   {
     element: '[data-intro="custom-keywords"]',
-    title: 'カスタムキーワード',
+    title: '必ず隠す言葉',
     intro: '任意の文字列をマスキング対象に追加できます。',
     position: 'bottom',
   },

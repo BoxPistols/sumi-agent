@@ -20,6 +20,7 @@ const entry = (fileName: string, status: BatchFileStatus, extra: Partial<BatchFi
     id: `f${seq}`,
     file: new File(['x'], fileName),
     fileName,
+    candidateIndex: seq - 1,
     status,
     stage: '',
     progress: 0,
@@ -80,7 +81,7 @@ describe('FileTabBar の描画', () => {
     expect(html).toContain('>1/2</span>')
     expect(html).toContain('ZIP出力')
     expect(html).toContain('data-disabled="false"')
-    expect(html).toContain('aria-label="全ファイルのマスキング結果をZIPで一括ダウンロード"')
+    expect(html).toContain('title="全ファイルのマスキング結果をZIPで一括ダウンロード"')
   })
 
   it('完了が 0 件なら ZIP 出力は無効表示', () => {

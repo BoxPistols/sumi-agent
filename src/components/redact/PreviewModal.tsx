@@ -14,7 +14,6 @@ import { cleanBaseName } from '@/lib/export-name'
 import { PH_RE } from '@/lib/redact-engine'
 import { generatePDFHTML, mdToHTML } from '@/lib/resume-html'
 import { T } from '@/lib/theme'
-import { launchTour } from '@/lib/tour'
 import { countStep } from '@/lib/usage'
 import { EXPORT_FORMATS } from '@/lib/ui-config'
 import type { ExportFormat } from '@/lib/ui-config'
@@ -40,7 +39,33 @@ export interface PreviewModalProps {
   meta?: PreviewMeta
   /** ファイル名に残っている氏名を返す。渡すと、残っているときに注意を出す */
   findNames?: (text: string) => string[]
+  /** 候補者の書類を渡すとき。用途から形式を選べるようにし、終わったら次の候補者へ進める */
+  handoff?: { pending: number; hasNext: boolean; onNext: () => void }
 }
+
+/** 用途から選ぶ書き出し方。other は形式を直接選ぶ */
+type Purpose = 'pdf' | 'docx' | 'mail' | 'other'
+
+const PURPOSES: { id: Exclude<Purpose, 'other'>; label: string; desc: string; icon: string }[] = [
+  {
+    id: 'pdf',
+    label: '推薦用PDF',
+    desc: '印刷画面で保存',
+    icon: 'M14 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V8zM14 2v6h6M8 13h8M8 17h5',
+  },
+  {
+    id: 'docx',
+    label: 'Word',
+    desc: '渡した先で編集できる',
+    icon: 'M12 20h9M16.5 3.5a2.1 2.1 0 013 3L7 19l-4 1 1-4z',
+  },
+  {
+    id: 'mail',
+    label: 'メールに貼る文章',
+    desc: '本文をコピー',
+    icon: 'M4 4h16a2 2 0 012 2v12a2 2 0 01-2 2H4a2 2 0 01-2-2V6a2 2 0 012-2zM22 6l-10 7L2 6',
+  },
+]
 
 type PreviewView = 'layout' | 'text' | 'edit'
 type ExportFormatId = ExportFormat['id']
@@ -57,13 +82,21 @@ export function PreviewModal({
   editable,
   meta,
   findNames,
+  handoff,
 }: PreviewModalProps) {
   const trapRef = useFocusTrap<HTMLDivElement>()
   const [copied, setCopied] = useState(false)
   const [nameInput, setNameInput] = useState(baseName)
   const exportName = cleanBaseName(nameInput) ?? baseName
   const namesInFile = findNames?.(exportName) ?? []
-  const [fmt, setFmt] = useState<ExportFormatId>('txt')
+  const [fmt, setFmt] = useState<ExportFormatId>(handoff ? 'pdf' : 'txt')
+  const [purpose, setPurpose] = useState<Purpose>(handoff ? 'pdf' : 'other')
+  const [exported, setExported] = useState(false)
+  const choosePurpose = (next: Purpose) => {
+    setPurpose(next)
+    setExported(false)
+    setFmt(next === 'pdf' || next === 'docx' ? next : 'txt')
+  }
   const [view, setView] = useState<PreviewView>('layout')
   const [editedContent, setEditedContent] = useState(content)
   const [hasChanges, setHasChanges] = useState(false)
@@ -80,21 +113,6 @@ export function PreviewModal({
     setEditedContent(content)
     setHasChanges(false)
   }, [content])
-  // プレビューモーダル初回ツアー
-  useEffect(() => {
-    const done = localStorage.getItem('rp_tour_preview_done')
-    if (done) return
-    const timer = setTimeout(async () => {
-      try {
-        const { PREVIEW_MODAL_STEPS } = await import('@/lib/intro-steps')
-        await launchTour(PREVIEW_MODAL_STEPS, 'rp_tour_preview_done')
-      } catch (e) {
-        console.warn('preview tour failed:', e)
-      }
-    }, 600)
-    return () => clearTimeout(timer)
-  }, [])
-
   const handleSave = useCallback(() => {
     if (onContentChange && hasChanges) {
       onContentChange(editedContent)
@@ -131,6 +149,7 @@ export function PreviewModal({
   const handleCopy = () => {
     navigator.clipboard.writeText(displayContent).then(() => {
       countStep('export')
+      setExported(true)
       setCopied(true)
       setTimeout(() => setCopied(false), 2000)
     })
@@ -139,6 +158,7 @@ export function PreviewModal({
   const handleDownload = () => {
     const ex = generateExport(displayContent, fmt, exportName, meta)
     triggerDownload(ex)
+    setExported(true)
     countStep('export')
   }
   const lines = displayContent.split('\n').length
@@ -345,7 +365,7 @@ h4{font-size:10.5pt;font-weight:700;margin:12px 0 4px}
             <div className={s['preview-meta']}>
               {lines} 行 / {chars.toLocaleString()} 文字
               {meta && (
-                <span style={{ fontSize: 11, color: T.text3, opacity: 0.8 }}>
+                <span style={{ fontSize: 12, color: T.text3, opacity: 0.8 }}>
                   | {meta.fileName} | マスク: {meta.maskCount}件
                 </span>
               )}
@@ -477,7 +497,7 @@ h4{font-size:10.5pt;font-weight:700;margin:12px 0 4px}
               />
               <div className={s['preview-edit-bar']}>
                 {hasChanges && (
-                  <span style={{ fontSize: 11, color: T.amber, marginRight: 'auto' }}>
+                  <span style={{ fontSize: 12, color: T.amber, marginRight: 'auto' }}>
                     未保存の変更があります
                   </span>
                 )}
@@ -626,110 +646,165 @@ h4{font-size:10.5pt;font-weight:700;margin:12px 0 4px}
           )}
         </div>
         <div className={s['preview-footer']}>
-          <div className={s['preview-formats']}>
-            <span className={s['preview-formats-label']}>出力形式:</span>
-            <div data-intro="export-formats" style={{ display: 'flex', gap: 4, flexWrap: 'wrap' }}>
-              {EXPORT_FORMATS.map((f) => (
-                <button
-                  key={f.id}
-                  onClick={() => setFmt(f.id)}
-                  title={`${f.label}形式`}
-                  aria-label={`${f.label}形式`}
-                  className={s['preview-fmt-btn']}
-                  data-active={fmt === f.id}
-                >
-                  <span className={s['preview-fmt-icon']} data-active={fmt === f.id}>
-                    {f.icon}
-                  </span>
-                  {f.label}
-                  {f.id === 'pdf' && (
-                    <span
-                      title="ブラウザの印刷機能を使用してPDFを生成します"
-                      style={{ fontSize: 12, marginLeft: -2, opacity: 0.8 }}
-                    >
-                      🖨️
-                    </span>
-                  )}
-                </button>
-              ))}
-            </div>
-          </div>
-          <div className={s['preview-name-row']}>
-            <label htmlFor="rp-export-name" className={s['preview-formats-label']}>
-              ファイル名:
-            </label>
-            <input
-              id="rp-export-name"
-              value={nameInput}
-              onChange={(e) => setNameInput(e.target.value)}
-              onBlur={() => setNameInput(exportName)}
-              maxLength={100}
-              autoComplete="off"
-              spellCheck={false}
-              aria-describedby={namesInFile.length > 0 ? 'rp-export-name-warn' : undefined}
-              className={s['preview-name-input']}
-            />
-            <span className={s['preview-name-ext']}>{curFmt?.ext}</span>
-            {namesInFile.length > 0 && (
-              <span id="rp-export-name-warn" role="alert" className={s['preview-name-warn']}>
-                氏名「{namesInFile.join('」「')}」がファイル名に残っています
-              </span>
-            )}
-          </div>
-          <div data-intro="export-actions" className={s['preview-export-row']}>
-            {fmt === 'pdf' && (
-              <span
-                style={{
-                  fontSize: 12,
-                  color: T.amber,
-                  marginRight: 'auto',
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: 4,
-                }}
+          {handoff && (
+            <>
+              <div className={s['preview-status']}>
+                <span>{meta?.maskCount ?? 0}件を隠しました</span>
+                {handoff.pending > 0 && (
+                  <button type="button" onClick={onClose} className={s['preview-pending']}>
+                    要確認があと{handoff.pending}件あります。確認に戻る
+                  </button>
+                )}
+              </div>
+              <div
+                data-intro="export-formats"
+                className={s['preview-purposes']}
+                role="group"
+                aria-label="書き出し方"
               >
-                <span style={{ fontSize: 12 }}>🖨️</span>{' '}
-                印刷ダイアログから「PDFとして保存」を選択してください
+                {PURPOSES.map((p) => (
+                  <button
+                    key={p.id}
+                    type="button"
+                    aria-pressed={purpose === p.id}
+                    onClick={() => choosePurpose(p.id)}
+                    className={s['preview-purpose']}
+                  >
+                    <svg
+                      width="18"
+                      height="18"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="1.8"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      aria-hidden="true"
+                    >
+                      <path d={p.icon} />
+                    </svg>
+                    <span>
+                      <span className={s['preview-purpose-label']}>{p.label}</span>
+                      <span className={s['preview-purpose-desc']}>{p.desc}</span>
+                    </span>
+                  </button>
+                ))}
+                <button
+                  type="button"
+                  aria-pressed={purpose === 'other'}
+                  onClick={() => choosePurpose('other')}
+                  className={s['preview-purpose']}
+                >
+                  <span className={s['preview-purpose-label']}>その他の形式</span>
+                </button>
+              </div>
+            </>
+          )}
+          {purpose === 'other' && (
+            <div className={s['preview-formats']}>
+              <span className={s['preview-formats-label']}>出力形式:</span>
+              <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap' }}>
+                {EXPORT_FORMATS.filter((f) => !handoff || (f.id !== 'pdf' && f.id !== 'docx')).map(
+                  (f) => (
+                    <button
+                      key={f.id}
+                      onClick={() => setFmt(f.id)}
+                      title={`${f.label}形式`}
+                      aria-label={`${f.label}形式`}
+                      className={s['preview-fmt-btn']}
+                      data-active={fmt === f.id}
+                    >
+                      <span className={s['preview-fmt-icon']} data-active={fmt === f.id}>
+                        {f.icon}
+                      </span>
+                      {f.label}
+                    </button>
+                  ),
+                )}
+              </div>
+            </div>
+          )}
+          {purpose !== 'mail' && (
+            <div className={s['preview-name-row']}>
+              <label htmlFor="rp-export-name" className={s['preview-formats-label']}>
+                ファイル名:
+              </label>
+              <input
+                id="rp-export-name"
+                value={nameInput}
+                onChange={(e) => setNameInput(e.target.value)}
+                onBlur={() => setNameInput(exportName)}
+                maxLength={100}
+                autoComplete="off"
+                spellCheck={false}
+                aria-describedby={namesInFile.length > 0 ? 'rp-export-name-warn' : undefined}
+                className={s['preview-name-input']}
+              />
+              <span className={s['preview-name-ext']}>{curFmt?.ext}</span>
+              {namesInFile.length > 0 && (
+                <span id="rp-export-name-warn" role="alert" className={s['preview-name-warn']}>
+                  氏名「{namesInFile.join('」「')}」がファイル名に残っています
+                </span>
+              )}
+            </div>
+          )}
+          <div data-intro="export-actions" className={s['preview-export-row']}>
+            {(fmt === 'pdf' || exported) && (
+              <span className={s['preview-export-note']} role="status">
+                {exported
+                  ? purpose === 'mail'
+                    ? 'コピーしました'
+                    : fmt === 'pdf'
+                      ? '印刷画面を開きました。保存先で「PDFとして保存」を選んでください'
+                      : '書き出しました'
+                  : '印刷画面で「PDFとして保存」を選びます'}
               </span>
             )}
             <Btn
               variant="ghost"
               onClick={onClose}
               title="閉じる"
-              style={{ padding: '7px 16px', fontSize: 12, borderRadius: 8 }}
+              style={{ padding: '10px 16px', fontSize: 13, borderRadius: 8 }}
             >
               閉じる
             </Btn>
+            {purpose === 'other' && (
+              <Btn
+                variant="ghost"
+                onClick={handleCopy}
+                title="クリップボードにコピー"
+                aria-live="polite"
+                style={{ padding: '10px 16px', fontSize: 13, borderRadius: 8 }}
+              >
+                {copied ? '\u2713 コピー済' : 'コピー'}
+              </Btn>
+            )}
             <Btn
-              variant="ghost"
-              onClick={handleCopy}
-              title="クリップボードにコピー"
-              aria-live="polite"
-              style={{ padding: '7px 16px', fontSize: 12, borderRadius: 8 }}
+              variant={handoff && exported ? 'ghost' : undefined}
+              onClick={purpose === 'mail' ? handleCopy : handleDownload}
+              title={purpose === 'mail' ? '文章をコピー' : `${curFmt?.label}形式でダウンロード`}
+              style={{ padding: '10px 16px', fontSize: 13, borderRadius: 8 }}
             >
-              {copied ? '\u2713 コピー済' : 'コピー'}
+              {purpose === 'mail'
+                ? copied
+                  ? '\u2713 コピー済み'
+                  : '文章をコピー'
+                : fmt === 'pdf'
+                  ? 'PDFにする'
+                  : `${curFmt?.label} で保存`}
             </Btn>
-            <Btn
-              onClick={handleDownload}
-              title={`${curFmt?.label}形式でダウンロード`}
-              style={{ padding: '7px 16px', fontSize: 12, borderRadius: 8 }}
-            >
-              {curFmt?.label} で保存
-            </Btn>
+            {handoff && exported && (
+              <Btn
+                onClick={() => {
+                  onClose()
+                  handoff.onNext()
+                }}
+                style={{ padding: '10px 16px', fontSize: 13, borderRadius: 8 }}
+              >
+                {handoff.hasNext ? '次の候補者へ' : '次の候補者を取り込む'}
+              </Btn>
+            )}
           </div>
-          {view === 'layout' && (
-            <div className={s['preview-format-hint']}>
-              {fmt === 'csv' || fmt === 'xlsx'
-                ? 'テーブルプレビューはCSV/Excel出力のイメージです。'
-                : fmt === 'txt'
-                  ? 'プレーンテキスト表示です。'
-                  : fmt === 'md'
-                    ? 'Markdownをレンダリングしたプレビューです。'
-                    : fmt === 'docx'
-                      ? 'Word出力のイメージです（明朝体・広めの余白）。'
-                      : 'PDF出力のイメージです（閲覧環境により余白や改ページが微調整されることがあります）。'}
-            </div>
-          )}
         </div>
       </div>
     </div>

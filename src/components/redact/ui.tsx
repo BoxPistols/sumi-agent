@@ -30,7 +30,7 @@ interface BtnProps extends Omit<ButtonHTMLAttributes<HTMLButtonElement>, 'onClic
 }
 
 /**
- * aria-label 未指定時は title をアクセシブルネームに使う。
+ * aria-label 未指定で、中身が文字だけでないときは title をアクセシブルネームに使う。
  * disabled は属性ではなく data-disabled で表し、フォーカス可能なまま押下だけ無効にする。
  */
 export function Btn({
@@ -46,7 +46,7 @@ export function Btn({
     <button
       onClick={disabled ? undefined : onClick}
       title={title}
-      aria-label={rest['aria-label'] || title}
+      aria-label={rest['aria-label'] || (typeof children === 'string' ? undefined : title)}
       {...rest}
       className={`${s.btn} ${s[`btn-${variant}`] || ''}`}
       data-disabled={!!disabled}
