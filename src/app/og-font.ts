@@ -1,7 +1,7 @@
 /** OG / Twitter 画像用の日本語フォントローダー（サブセット） */
 
 // OG/Twitter 画像内で使用する日本語テキストを列挙
-const JP_TEXT = '経歴書の個人情報自動検出・マスキングブラウザ完結外に出ない墨'
+const JP_TEXT = '経歴書の個人情報 自動検出・マスキング Lite版は書類をブラウザの外に出しません Sumi'
 
 /**
  * Google Fonts から必要文字のみサブセットした Noto Sans JP を取得。

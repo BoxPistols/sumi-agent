@@ -72,12 +72,12 @@ export default async function OGImage() {
           style={{
             fontSize: 20,
             fontWeight: 700,
-            color: '#78716C',
+            color: '#A8A29E',
             lineHeight: 1.4,
             display: 'flex',
           }}
         >
-          個人情報はブラウザの外に出ない
+          Lite版は書類をブラウザの外に出しません
         </div>
       </div>
     </div>,
