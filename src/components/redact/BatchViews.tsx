@@ -61,7 +61,7 @@ export function BatchProcessingView({ file }: BatchProcessingViewProps) {
           }}
         />
       </div>
-      <div style={{ fontSize: 11, color: T.text3 }}>{file.progress || 0}%</div>
+      <div style={{ fontSize: 12, color: T.text3 }}>{file.progress || 0}%</div>
     </div>
   )
 }

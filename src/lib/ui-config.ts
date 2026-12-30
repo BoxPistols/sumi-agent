@@ -31,7 +31,7 @@ export const CATEGORIES: Record<CategoryId, CategoryMeta> = {
   address: { label: '住所・地名', color: C.amber, bg: C.amberDim },
   personal: { label: '個人情報', color: C.purple, bg: C.purpleDim },
   web: { label: 'URL', color: C.cyan, bg: C.cyanDim },
-  organization: { label: '組織名', color: '#8490A8', bg: 'rgba(132,144,168,0.1)' },
+  organization: { label: '会社名', color: '#8490A8', bg: 'rgba(132,144,168,0.1)' },
   custom: { label: 'カスタム', color: '#E879A8', bg: 'rgba(232,121,168,0.1)' },
   photo: { label: '顔写真', color: C.red, bg: C.redDim },
 }
@@ -61,11 +61,12 @@ export interface MaskPreset {
   mask: MaskConfig
 }
 
+/** 渡し先ごとに隠す項目。画面では「だれに渡しますか」の選択肢として出す */
 export const MASK_PRESETS: MaskPreset[] = [
   {
     id: 'basic',
-    label: '基本',
-    desc: '氏名 + 連絡先のみ',
+    label: '社内で共有',
+    desc: '氏名と連絡先を隠す',
     level: 1,
     mask: {
       name: true,
@@ -80,8 +81,8 @@ export const MASK_PRESETS: MaskPreset[] = [
   },
   {
     id: 'std',
-    label: '標準',
-    desc: '+ 住所・年月日・URL',
+    label: '企業へ推薦',
+    desc: '住所・生年月日・URLも隠す',
     level: 2,
     mask: {
       name: true,
@@ -96,8 +97,8 @@ export const MASK_PRESETS: MaskPreset[] = [
   },
   {
     id: 'strict',
-    label: '厳格',
-    desc: '組織名含む全項目',
+    label: '社名も伏せて紹介',
+    desc: '勤務先の会社名と都道府県も隠す',
     level: 3,
     mask: {
       name: true,
@@ -111,6 +112,9 @@ export const MASK_PRESETS: MaskPreset[] = [
     },
   },
 ]
+
+/** Lite でまとめて選べるファイル数 */
+export const LITE_MAX_FILES = 10
 
 export interface ExportFormat {
   id: 'txt' | 'md' | 'csv' | 'xlsx' | 'pdf' | 'docx'

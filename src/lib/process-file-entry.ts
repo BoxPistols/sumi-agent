@@ -9,6 +9,7 @@ import { getModelsForRun, type AIModelSettings } from '@/lib/ai/models'
 import { aiCleanupText, detectWithAI, mergeOcrResults, ocrSparsePages } from '@/lib/ai/tasks'
 import { arrayBufferToBase64 } from '@/lib/export'
 import { parseFile } from '@/lib/parsers'
+import { detectOrganizations } from '@/lib/detect-organizations'
 import { shouldUseServerPdfExtraction } from '@/lib/pdf-server-extract'
 import { detectAll, mergeDetections, type AppDetection } from '@/lib/redact-engine'
 import type { MaskConfig } from '@/lib/ui-config'
@@ -151,7 +152,7 @@ export async function processFileEntry(
   // Stage 4: regex + dictionary detection
   throwIfAborted(signal)
   onStage?.('PII検出中...')
-  const dets = detectAll(workText, customKeywords)
+  const dets = mergeDetections(detectAll(workText, customKeywords), detectOrganizations(workText))
   onProgress?.(70)
 
   // Stage 5: AI PII detection

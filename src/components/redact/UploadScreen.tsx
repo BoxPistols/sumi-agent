@@ -10,6 +10,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import s from '@/app/redact-pro.module.css'
 import { DropZone } from '@/components/upload/DropZone'
+import { HandoffPicker } from '@/components/upload/HandoffPicker'
+import { KeywordField } from '@/components/upload/KeywordField'
 import { SampleCard, type SampleItem } from '@/components/upload/SampleCard'
 import { Badge, Toggle } from '@/components/redact/ui'
 import { errorMessage } from '@/lib/ai/error-message'
@@ -21,6 +23,7 @@ import { FLOW_EVENT_ANALYZING } from '@/lib/flow-steps'
 import { formatDuration } from '@/lib/format'
 import { parseFile } from '@/lib/parsers'
 import type { XlSheetMeta } from '@/lib/parsers/types'
+import { detectOrganizations } from '@/lib/detect-organizations'
 import { shouldUseServerPdfExtraction } from '@/lib/pdf-server-extract'
 import { detectAll, mergeDetections } from '@/lib/redact-engine'
 import { SAMPLES, type SampleDocument } from '@/lib/samples'
@@ -29,10 +32,12 @@ import { C, T } from '@/lib/theme'
 import {
   CATEGORIES,
   DEFAULT_MASK,
+  LITE_MAX_FILES,
   MASK_PRESETS,
   type CategoryId,
   type CategoryMeta,
   type MaskConfig,
+  type MaskPreset,
 } from '@/lib/ui-config'
 import { extractTextFromHTML, scrapeURL } from '@/lib/url-import'
 
@@ -68,18 +73,19 @@ interface ServerPdfExtractResponse {
  * 検出カテゴリ（任意の文字列）でマスク設定を引く。
  * custom のように初期値に無いカテゴリは undefined になり、呼び出し側は `!== false` で「マスクする」とみなす
  */
+const LS_HANDOFF = 'rp_handoff'
+
 function maskFlag(mask: MaskConfig, key: string): boolean | undefined {
   return (mask as Record<string, boolean | undefined>)[key]
 }
 
 export interface UploadScreenProps {
   onAnalyze: (result: AnalysisResult) => void
-  /** Pro で複数ファイルが選ばれたときの一括処理 */
+  /** 複数ファイルが選ばれたときの処理 */
   onSubmitBatch: (files: File[], mask: MaskConfig, customKeywords: string[]) => void
   settings: AppSettings
   isLite: boolean
   onSwitchPro: () => void
-  onShowVideo?: () => void
 }
 
 export function UploadScreen({
@@ -88,7 +94,6 @@ export function UploadScreen({
   settings,
   isLite,
   onSwitchPro,
-  onShowVideo,
 }: UploadScreenProps) {
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -96,7 +101,6 @@ export function UploadScreen({
   const [stage, setStage] = useState(0)
   const [mask, setMask] = useState<MaskConfig>({ ...DEFAULT_MASK })
   const [customKeywords, setCustomKeywords] = useState<string[]>([])
-  const [customInput, setCustomInput] = useState('')
   const kwLoadedRef = useRef(false)
   const [aiStatus, setAiStatus] = useState('')
   const [elapsedMs, setElapsedMs] = useState(0)
@@ -104,9 +108,21 @@ export function UploadScreen({
   const [showUrlHelp, setShowUrlHelp] = useState(false)
   const urlHelpTriggerRef = useRef<HTMLButtonElement>(null)
   const urlHelpCloseRef = useRef<HTMLButtonElement>(null)
-  const activePreset = MASK_PRESETS.findIndex((p) =>
+  const activePreset = MASK_PRESETS.find((p) =>
     Object.entries(p.mask).every(([k, v]) => maskFlag(mask, k) === v),
   )
+  const pickPreset = (p: MaskPreset) => {
+    setMask({ ...p.mask })
+    storage.set(LS_HANDOFF, p.id)
+  }
+  // 前回選んだ渡し先から始める
+  useEffect(() => {
+    ;(async () => {
+      const id = await storage.get(LS_HANDOFF)
+      const last = MASK_PRESETS.find((p) => p.id === id)
+      if (last) setMask({ ...last.mask })
+    })()
+  }, [])
   // Lite版はAIを使わない（ブラウザ内完結）。AI検出はPro版で有効化した場合のみ
   const aiOn = !isLite && settings?.aiDetect !== false
   const STAGES = [
@@ -119,7 +135,6 @@ export function UploadScreen({
     aiOn ? 'AI PII検出' : '--',
     '完了',
   ]
-  const lc = [null, T.green, T.amber, T.red]
   const closeUrlHelp = useCallback(() => {
     setShowUrlHelp(false)
     setTimeout(() => {
@@ -294,7 +309,10 @@ export function UploadScreen({
       setStage(aiOn ? 4 : 2)
       await new Promise((r) => setTimeout(r, 80))
       setStage(aiOn ? 5 : 3)
-      const dets = detectAll(workText, customKeywords)
+      const dets = mergeDetections(
+        detectAll(workText, customKeywords),
+        detectOrganizations(workText),
+      )
 
       // AI PII detection step
       let allDets = dets
@@ -559,136 +577,17 @@ export function UploadScreen({
 
   return (
     <div className={s['up-root']}>
-      <div
-        className={s['up-hero']}
-        style={{
-          maxWidth: isLite ? 820 : 1200,
-          margin: isLite ? '0 auto 20px' : '0 auto 16px',
-        }}
-      >
-        <div className={s['up-logo']}>
-          <div className={s['up-logo-icon']}>
-            <div className={s['up-logo-bar1']} />
-            <div className={s['up-logo-bar2']} />
-          </div>
-          <span className={s['up-logo-text']}>Sumi</span>
-        </div>
-        <h1 className={s['up-title']} style={{ fontSize: isLite ? 24 : 22 }}>
-          {isLite ? (
-            <>
-              経歴書の個人情報を<span className={s['up-title-accent']}>自動マスキング</span>
-            </>
-          ) : (
-            <>
-              経歴書の<span className={s['up-title-accent']}>検出・マスキング・改善</span>を一括で
-            </>
-          )}
-        </h1>
+      <div className={s['up-hero']} data-lite={isLite}>
+        <h1 className={s['up-title']}>経歴書の個人情報を隠す</h1>
         <p className={s['up-subtitle']}>
           {isLite
-            ? 'ファイルをアップロードするだけで個人情報を自動検出・マスキング'
-            : '個人情報の自動検出 + AIアドバイザーで経歴書の壁打ち・ブラッシュアップまで'}
+            ? 'ファイルの読み取りも検出も、このブラウザの中だけで行います。書類は送信しません。'
+            : 'AI検出・URLからの取り込み・経歴書の改善相談が使えます。AI機能と一部のPDFでは、書類の内容を送信します（保存はしません）。'}
         </p>
-        {/* セキュリティ根拠バッジ（文言は実装と一致させる: LiteはAI不使用） */}
-        <div className={s['up-badges']}>
-          {[
-            {
-              text: 'ブラウザ内で処理',
-              tip: 'ファイルの読み取りと個人情報の検出はブラウザ内で行います。Lite版はサーバーに一切送信しません。Pro版ではAI機能と、文字を取り出しにくいPDFのサーバー抽出を使うときだけ送信します',
-            },
-            {
-              text: 'サーバー保存なし',
-              tip: 'データベースには保存しません。処理結果はブラウザのメモリ上にだけ存在し、タブを閉じると消えます。Pro版のサーバー抽出で使う一時ファイルも処理後に削除されます',
-            },
-            {
-              text: 'AIは任意（Pro版）',
-              tip: 'AI検出・AI整形はPro版で有効にした場合のみ動作します。Lite版はAIを使いません',
-            },
-            {
-              text: 'AI学習に不使用',
-              tip: 'AI利用時のみテキストをAPIに送信しますが、各社の規約によりモデルの学習には使われません',
-            },
-          ].map((b, i) => (
-            <span key={i} title={b.tip} className={s['up-trust-badge']}>
-              <span className={s['up-trust-badge-icon']} aria-hidden="true">
-                <svg
-                  width="12"
-                  height="12"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="2.2"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                >
-                  <path d="M20 6L9 17l-5-5" />
-                </svg>
-              </span>
-              {b.text}
-            </span>
-          ))}
-        </div>
-        {onShowVideo && (
-          <button
-            type="button"
-            onClick={onShowVideo}
-            aria-label="紹介動画（25秒）"
-            className={s['up-video-btn']}
-          >
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-              <path d="M8 5v14l11-7z" />
-            </svg>
-            紹介動画（25秒）
-          </button>
-        )}
       </div>
       <div className={isLite ? s['up-main-lite'] : s['up-main-pro']}>
-        <div className={s['up-card']}>
-          <div className={s['up-card-title']}>
-            マスクする項目{' '}
-            <span className={s['up-card-title-sub']}>
-              迷ったら「標準」のままでOK。あとから確認画面でも個別に変えられます
-            </span>
-          </div>
-          <div
-            data-intro="mask-presets"
-            className={s['up-presets']}
-            role="group"
-            aria-label="マスクの強さ"
-          >
-            {MASK_PRESETS.map((p, i) => (
-              <button
-                key={p.id}
-                type="button"
-                aria-pressed={activePreset === i}
-                onClick={() => setMask({ ...p.mask })}
-                className={s['up-preset-btn']}
-                style={{
-                  border: `1.5px solid ${activePreset === i ? T.accent : T.border}`,
-                  background: activePreset === i ? T.accentDim : 'transparent',
-                }}
-              >
-                <div
-                  className={s['up-preset-name']}
-                  style={{
-                    color: activePreset === i ? T.accent : T.text,
-                  }}
-                >
-                  <span
-                    className={s['up-preset-dot']}
-                    style={{ background: lc[p.level] ?? undefined }}
-                  />
-                  {p.label}
-                  {activePreset === i && (
-                    <span aria-hidden="true" style={{ marginLeft: 'auto', fontSize: 12 }}>
-                      ✓
-                    </span>
-                  )}
-                </div>
-                <div className={s['up-preset-desc']}>{p.desc}</div>
-              </button>
-            ))}
-          </div>
+        <div className={isLite ? undefined : s['up-card']}>
+          <HandoffPicker value={activePreset?.id ?? null} onChange={pickPreset} />
           {!isLite && (
             <div data-intro="category-toggles" className={s['up-cat-grid']}>
               {(Object.entries(CATEGORIES) as [CategoryId, CategoryMeta][])
@@ -772,109 +671,7 @@ export function UploadScreen({
               </div>
             </div>
           )}
-          {/* カスタムキーワード */}
-          {!isLite && (
-            <div data-intro="custom-keywords" className={s['up-kw-section']}>
-              <div className={s['up-kw-title']}>カスタムキーワード</div>
-              <div className={s['up-kw-desc']}>任意の文字列を指定してマスキング対象に追加</div>
-              <div className={s['up-kw-input-row']}>
-                <input
-                  type="text"
-                  value={customInput}
-                  onChange={(e) => setCustomInput(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter' && customInput.trim()) {
-                      e.preventDefault()
-                      const kw = customInput.trim()
-                      if (!customKeywords.includes(kw)) {
-                        setCustomKeywords((p) => [...p, kw])
-                      }
-                      setCustomInput('')
-                    }
-                  }}
-                  placeholder="マスクしたい文字列を入力"
-                  aria-label="カスタムキーワード入力"
-                  className={s['up-kw-input']}
-                />
-                <button
-                  type="button"
-                  onClick={() => {
-                    const kw = customInput.trim()
-                    if (kw && !customKeywords.includes(kw)) {
-                      setCustomKeywords((p) => [...p, kw])
-                    }
-                    setCustomInput('')
-                  }}
-                  disabled={!customInput.trim()}
-                  style={{
-                    padding: '6px 12px',
-                    fontSize: 12,
-                    fontWeight: 600,
-                    borderRadius: 6,
-                    border: 'none',
-                    background: customInput.trim() ? CATEGORIES.custom.color : 'transparent',
-                    color: customInput.trim() ? '#fff' : T.text3,
-                    cursor: customInput.trim() ? 'pointer' : 'default',
-                    transition: 'all .2s',
-                  }}
-                >
-                  追加
-                </button>
-              </div>
-              {customKeywords.length > 0 && (
-                <div className={s['up-kw-tags']}>
-                  {customKeywords.map((kw, i) => (
-                    <span
-                      key={i}
-                      style={{
-                        display: 'inline-flex',
-                        alignItems: 'center',
-                        gap: 4,
-                        padding: '3px 8px',
-                        fontSize: 11,
-                        borderRadius: 12,
-                        background: CATEGORIES.custom.bg,
-                        color: CATEGORIES.custom.color,
-                        border: `1px solid ${CATEGORIES.custom.color}20`,
-                      }}
-                    >
-                      {kw}
-                      <button
-                        type="button"
-                        onClick={() => setCustomKeywords((p) => p.filter((_, j) => j !== i))}
-                        style={{
-                          background: 'none',
-                          border: 'none',
-                          color: CATEGORIES.custom.color,
-                          cursor: 'pointer',
-                          padding: 0,
-                          fontSize: 13,
-                          lineHeight: 1,
-                        }}
-                        aria-label={`${kw}を削除`}
-                      >
-                        &times;
-                      </button>
-                    </span>
-                  ))}
-                  <button
-                    type="button"
-                    onClick={() => setCustomKeywords([])}
-                    style={{
-                      fontSize: 11,
-                      color: T.text3,
-                      background: 'none',
-                      border: 'none',
-                      cursor: 'pointer',
-                      padding: '3px 6px',
-                    }}
-                  >
-                    全削除
-                  </button>
-                </div>
-              )}
-            </div>
-          )}
+          {!isLite && <KeywordField keywords={customKeywords} onChange={setCustomKeywords} />}
           {!isLite && (
             <div className={s['up-badge-wrap']}>
               {Object.entries(mask)
@@ -901,24 +698,8 @@ export function UploadScreen({
             </div>
           )}
         </div>
-        {/* Lite: Pro版への誘導は設定カードの外に控えめに置く（設定項目と混同させない） */}
-        {isLite && (
-          <div data-intro="edition-toggle" className={s['up-pro-hint']}>
-            <span>AI検出・URLからの取り込み・複数ファイルの一括処理が必要なら</span>
-            <button
-              type="button"
-              onClick={() => {
-                if (onSwitchPro) onSwitchPro()
-              }}
-              className={s['up-pro-link']}
-              aria-label="Pro版に切り替える"
-            >
-              Pro版に切り替える &rarr;
-            </button>
-          </div>
-        )}
         {/* Right Column: Input + Samples */}
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 20, order: isLite ? -1 : 0 }}>
+        <div className={isLite ? s['up-start-lite'] : s['up-start-pro']}>
           <div>
             {!isLite && (
               <div
@@ -950,16 +731,16 @@ export function UploadScreen({
             >
               {(isLite || inputMode === 'file') && (
                 <DropZone
-                  multiple={!isLite}
-                  size={isLite ? 'lg' : 'md'}
+                  multiple
+                  maxFiles={isLite ? LITE_MAX_FILES : undefined}
                   embedded={!isLite}
                   privacyNote={
                     isLite
-                      ? undefined
+                      ? ''
                       : 'AI機能や、文字を取り出しにくいPDFの抽出ではサーバーに送信しますが、保存はしません。'
                   }
                   onFiles={(files) => {
-                    if (!isLite && files.length > 1 && onSubmitBatch) {
+                    if (files.length > 1) {
                       onSubmitBatch(files, mask, customKeywords)
                       return
                     }
@@ -1153,6 +934,23 @@ export function UploadScreen({
           />
         </div>
         {/* end right column */}
+        {isLite && <KeywordField keywords={customKeywords} onChange={setCustomKeywords} />}
+        {/* Lite: Pro版への誘導は設定カードの外に控えめに置く（設定項目と混同させない） */}
+        {isLite && (
+          <div data-intro="edition-toggle" className={s['up-pro-hint']}>
+            <span>AI検出・URLからの取り込み・経歴書の改善相談が必要なら</span>
+            <button
+              type="button"
+              onClick={() => {
+                if (onSwitchPro) onSwitchPro()
+              }}
+              className={s['up-pro-link']}
+              aria-label="Pro版に切り替える"
+            >
+              Pro版に切り替える &rarr;
+            </button>
+          </div>
+        )}
       </div>
       {/* end grid */}
     </div>

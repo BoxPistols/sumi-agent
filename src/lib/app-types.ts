@@ -34,7 +34,7 @@ export interface AnalysisResult {
   file_name: string
   file_format: string
   page_count: number | null
-  /** 画面の初期表示用に先頭 8000 文字だけ切り出したもの */
+  /** 画面の初期表示用に先頭 8000 文字だけ切り出したもの（fullText が無いときの予備） */
   text_preview: string
   /** マスク対象の全文（AI 整形・OCR 後） */
   fullText: string
@@ -47,16 +47,23 @@ export interface AnalysisResult {
   isDemo: boolean
   analysis_ms: number
   maskOpts: { keepPrefecture: boolean; nameInitial: boolean }
+  /** 「要確認」のうち、隠す・残すを決めた検出の id */
+  reviewedIds?: readonly string[]
   xlMeta?: XlSheetMeta[] | null
 }
 
+/** 確認画面での変更。タブを切り替えても残し、一括書き出しにも反映する */
+export type ReviewState = Pick<AnalysisResult, 'detections' | 'reviewedIds'>
+
 export type BatchFileStatus = 'queued' | 'processing' | 'done' | 'error' | 'cancelled'
 
-/** 複数ファイル取り込み（Pro）のタブ 1 つ分 */
+/** 複数ファイル取り込みのタブ 1 つ分 */
 export interface BatchFileEntry {
   id: string
   file: File
   fileName: string
+  /** 書き出す名前の「候補者A」を決める番号。タブを閉じても変わらない */
+  candidateIndex: number
   status: BatchFileStatus
   stage: string
   progress: number

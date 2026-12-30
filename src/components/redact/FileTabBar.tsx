@@ -1,7 +1,7 @@
 'use client'
 
 /**
- * 複数ファイル取り込み（Pro のバッチ処理）のタブバー
+ * 複数ファイル取り込みのタブバー
  *
  * ファイルごとの状態（待機中・処理中・完了・エラー・キャンセル）を色の点と aria-label で示し、
  * ファイル追加と ZIP 一括出力の操作を右端に置く。
@@ -12,13 +12,15 @@ import { Btn } from '@/components/redact/ui'
 import { T } from '@/lib/theme'
 
 /** タブの描画に使う項目だけを受け取る（BatchFileEntry 全体を渡してよい） */
-export type FileTabEntry = Pick<BatchFileEntry, 'id' | 'fileName' | 'status' | 'stage' | 'progress'>
+export type FileTabEntry = Pick<
+  BatchFileEntry,
+  'id' | 'fileName' | 'candidateIndex' | 'status' | 'stage' | 'progress'
+>
 
 export interface FileTabBarProps {
   files: FileTabEntry[]
   activeIdx: number
   onSelect: (index: number) => void
-  /** 呼び出し側は渡しているが、タブバーには閉じるボタンがなく現在は使われていない */
   onRemove?: (index: number) => void
   onBatchExport: () => void
   onAddFiles: () => void
@@ -40,6 +42,7 @@ export function FileTabBar({
   files,
   activeIdx,
   onSelect,
+  onRemove,
   onBatchExport,
   onAddFiles,
 }: FileTabBarProps) {
@@ -79,59 +82,79 @@ export function FileTabBar({
                   ? T.amber
                   : T.text3
           return (
-            <button
-              key={f.id}
-              onClick={() => onSelect(i)}
-              aria-label={`${f.fileName} (${statusLabel(f)})`}
-              title={`${f.fileName} (${statusLabel(f)})`}
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                gap: 5,
-                padding: '4px 10px',
-                borderRadius: '6px 6px 0 0',
-                fontSize: 12,
-                fontFamily: T.font,
-                border: 'none',
-                cursor: 'pointer',
-                whiteSpace: 'nowrap',
-                maxWidth: 180,
-                background: active ? T.bg : 'transparent',
-                borderBottom: active ? `2px solid ${T.accent}` : '2px solid transparent',
-                color: active ? T.text : T.text3,
-                fontWeight: active ? 600 : 400,
-                textDecoration: f.status === 'cancelled' ? 'line-through' : 'none',
-                position: 'relative',
-                overflow: 'hidden',
-              }}
-            >
-              <span
+            <div key={f.id} style={{ display: 'flex', alignItems: 'center', flexShrink: 0 }}>
+              <button
+                onClick={() => onSelect(i)}
+                aria-label={`${f.fileName} (${statusLabel(f)})`}
+                title={`${f.fileName} (${statusLabel(f)})`}
                 style={{
-                  width: 7,
-                  height: 7,
-                  borderRadius: '50%',
-                  background: statusDot,
-                  flexShrink: 0,
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: 5,
+                  padding: '4px 10px',
+                  borderRadius: '6px 6px 0 0',
+                  fontSize: 12,
+                  fontFamily: T.font,
+                  border: 'none',
+                  cursor: 'pointer',
+                  whiteSpace: 'nowrap',
+                  maxWidth: 180,
+                  background: active ? T.bg : 'transparent',
+                  borderBottom: active ? `2px solid ${T.accent}` : '2px solid transparent',
+                  color: active ? T.text : T.text3,
+                  fontWeight: active ? 600 : 400,
+                  textDecoration: f.status === 'cancelled' ? 'line-through' : 'none',
+                  position: 'relative',
+                  overflow: 'hidden',
                 }}
-              />
-              <span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                {candidateLetter(i)}: {f.fileName}
-              </span>
-              {f.status === 'processing' && (
+              >
                 <span
                   style={{
-                    position: 'absolute',
-                    bottom: 0,
-                    left: 0,
-                    height: 2,
-                    background: T.accent,
-                    width: `${f.progress || 0}%`,
-                    transition: 'width .3s',
-                    borderRadius: 1,
+                    width: 7,
+                    height: 7,
+                    borderRadius: '50%',
+                    background: statusDot,
+                    flexShrink: 0,
                   }}
                 />
+                <span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                  {candidateLetter(f.candidateIndex)}: {f.fileName}
+                </span>
+                {f.status === 'processing' && (
+                  <span
+                    style={{
+                      position: 'absolute',
+                      bottom: 0,
+                      left: 0,
+                      height: 2,
+                      background: T.accent,
+                      width: `${f.progress || 0}%`,
+                      transition: 'width .3s',
+                      borderRadius: 1,
+                    }}
+                  />
+                )}
+              </button>
+              {onRemove && (
+                <button
+                  type="button"
+                  onClick={() => onRemove(i)}
+                  aria-label={`${f.fileName}を閉じる`}
+                  title="閉じる"
+                  style={{
+                    width: 28,
+                    height: 28,
+                    border: 'none',
+                    background: 'transparent',
+                    color: T.text2,
+                    fontSize: 14,
+                    cursor: 'pointer',
+                  }}
+                >
+                  ×
+                </button>
               )}
-            </button>
+            </div>
           )
         })}
         <button
@@ -168,7 +191,7 @@ export function FileTabBar({
             borderLeft: `1px solid ${T.border}`,
           }}
         >
-          <span style={{ fontSize: 11, color: T.text3 }}>
+          <span style={{ fontSize: 12, color: T.text3 }}>
             {doneCount}/{files.length}
           </span>
           <Btn
@@ -177,7 +200,7 @@ export function FileTabBar({
             title="全ファイルのマスキング結果をZIPで一括ダウンロード"
             style={{
               padding: '4px 10px',
-              fontSize: 11,
+              fontSize: 12,
               borderRadius: 6,
               opacity: doneCount === 0 ? 0.4 : 1,
             }}

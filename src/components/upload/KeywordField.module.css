@@ -1,0 +1,106 @@
+.box {
+  padding: 0 16px;
+  border: 1px solid var(--rp-border);
+  border-radius: 10px;
+  background: var(--rp-surface);
+}
+
+.box[open] {
+  padding-bottom: 14px;
+}
+
+.summary {
+  padding: 12px 0;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--rp-text);
+  cursor: pointer;
+}
+
+.count {
+  margin-left: 8px;
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--rp-text2);
+}
+
+.desc,
+.hint {
+  font-size: 12px;
+  line-height: 1.7;
+  color: var(--rp-text2);
+}
+
+.row {
+  display: flex;
+  gap: 8px;
+  margin: 8px 0 6px;
+}
+
+.input {
+  flex: 1;
+  min-width: 0;
+  min-height: 40px;
+  padding: 0 12px;
+  border: 1px solid var(--rp-border);
+  border-radius: 8px;
+  background: var(--rp-bg);
+  color: var(--rp-text);
+  font-family: inherit;
+  font-size: 14px;
+}
+
+.add {
+  min-height: 40px;
+  padding: 0 16px;
+  border: 1px solid var(--rp-border);
+  border-radius: 8px;
+  background: var(--rp-surfaceAlt);
+  color: var(--rp-text);
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.add:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 10px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.tag {
+  display: inline-flex;
+  align-items: center;
+  max-width: 100%;
+  padding-left: 12px;
+  border: 1px solid var(--rp-border);
+  border-radius: 8px;
+  background: var(--rp-bg);
+  color: var(--rp-text);
+  font-size: 13px;
+}
+
+.tag span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tag button {
+  width: 32px;
+  height: 32px;
+  border: none;
+  background: none;
+  color: var(--rp-text2);
+  font-size: 16px;
+  cursor: pointer;
+}

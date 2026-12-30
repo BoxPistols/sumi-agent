@@ -47,6 +47,8 @@ export interface DropZoneProps {
    */
   privacyNote?: string
   disabled?: boolean
+  /** 一度に受け付ける件数。超えた分は受け付けず、件数を知らせる */
+  maxFiles?: number
 }
 
 export const DEFAULT_PRIVACY_NOTE = 'ファイルはブラウザ内で処理され、サーバーには保存されません。'
@@ -63,9 +65,11 @@ export function DropZone({
   embedded = false,
   privacyNote = DEFAULT_PRIVACY_NOTE,
   disabled = false,
+  maxFiles,
 }: DropZoneProps) {
   const inputRef = useRef<HTMLInputElement>(null)
   const [dragOver, setDragOver] = useState(false)
+  const [tooMany, setTooMany] = useState(0)
 
   const openPicker = () => {
     if (!disabled) inputRef.current?.click()
@@ -73,6 +77,8 @@ export function DropZone({
 
   const emit = (list: ArrayLike<File> | null | undefined) => {
     const files = selectFiles(list, multiple)
+    if (maxFiles && files.length > maxFiles) return setTooMany(files.length)
+    setTooMany(0)
     if (files.length > 0) onFiles(files)
   }
 
@@ -145,9 +151,16 @@ export function DropZone({
       </button>
       <p className={styles.title}>または、ここにファイルをドラッグ＆ドロップ</p>
       <p className={styles.desc}>
-        {multiple ? '複数ファイルをまとめて選ぶと一括で処理します。' : ''}
+        {multiple
+          ? `複数ファイルをまとめて選ぶと一括で処理します${maxFiles ? `（${maxFiles}件まで）` : ''}。`
+          : ''}
         {privacyNote}
       </p>
+      {tooMany > 0 && (
+        <p role="alert" className={styles.alert}>
+          {tooMany}件選ばれました。一度に{maxFiles}件まで選べます
+        </p>
+      )}
       <p className={styles.formats}>対応形式: {ACCEPTED_FORMAT_LABELS.join(' / ')}</p>
     </div>
   )

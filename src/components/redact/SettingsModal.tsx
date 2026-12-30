@@ -24,7 +24,7 @@ import {
   type RateInfo,
 } from '@/lib/settings-helpers'
 import { clearAllSiteData, storage } from '@/lib/storage'
-import { T } from '@/lib/theme'
+import { C, T } from '@/lib/theme'
 import { Btn, Toggle } from '@/components/redact/ui'
 
 export interface SettingsModalProps {
@@ -611,7 +611,7 @@ export function SettingsModal({
                 borderRadius: 8,
                 marginRight: 'auto',
                 color: T.red,
-                border: `1px solid ${T.red}44`,
+                border: `1px solid ${C.red}44`,
               }}
             >
               全データ削除

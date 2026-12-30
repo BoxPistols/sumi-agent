@@ -25,4 +25,7 @@ export const T = {
   diffAddBorder: 'var(--rp-diffAddBorder)',
   diffDelBorder: 'var(--rp-diffDelBorder)',
   warn: 'var(--rp-warn)',
+  /** 文字に使う緑・赤。各テーマで 4.5:1 以上になる濃さに変わる */
+  green: 'var(--rp-ok)',
+  red: 'var(--rp-danger)',
 } as const

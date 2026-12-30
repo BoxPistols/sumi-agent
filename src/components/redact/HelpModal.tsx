@@ -228,7 +228,7 @@ export function HelpModal({ onClose, onStartTour, onShowVideo }: HelpModalProps)
               </div>
             </div>
 
-            {/* マスクプリセット */}
+            {/* 渡し先ごとの隠す項目 */}
             <div className={s['help-section']}>
               <div className={s['help-heading']}>
                 <svg
@@ -242,17 +242,17 @@ export function HelpModal({ onClose, onStartTour, onShowVideo }: HelpModalProps)
                   <rect x="3" y="11" width="18" height="11" rx="2" ry="2" />
                   <path d="M7 11V7a5 5 0 0110 0v4" />
                 </svg>
-                マスクプリセット
+                渡し先ごとの隠す項目
               </div>
               <div className={s['help-presets-list']}>
                 <div>
-                  <strong>基本</strong> — 氏名・連絡先のみ
+                  <strong>社内で共有</strong> — 氏名と連絡先
                 </div>
                 <div>
-                  <strong>標準</strong> — + 住所・年月日・URL（推奨）
+                  <strong>企業へ推薦</strong> — 住所・生年月日・URLも隠す
                 </div>
                 <div>
-                  <strong>厳格</strong> — 組織名含む全項目
+                  <strong>社名も伏せて紹介</strong> — 「株式会社」などが付く会社名と、都道府県も隠す
                 </div>
               </div>
             </div>

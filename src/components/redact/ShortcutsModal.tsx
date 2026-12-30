@@ -110,7 +110,7 @@ export function ShortcutsModal({ onClose, hasEditorContext }: ShortcutsModalProp
                         color: C.purple,
                         background: C.purpleDim,
                         marginLeft: 6,
-                        fontSize: 10,
+                        fontSize: 12,
                       }}
                     >
                       Pro
@@ -123,7 +123,7 @@ export function ShortcutsModal({ onClose, hasEditorContext }: ShortcutsModalProp
                         color: T.text3,
                         background: T.surfaceAlt,
                         marginLeft: 4,
-                        fontSize: 10,
+                        fontSize: 12,
                       }}
                     >
                       エディタ画面

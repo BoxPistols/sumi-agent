@@ -606,7 +606,7 @@ export const REGEX_PATTERNS: readonly RegexPattern[] = [
     label: '氏名（ラベル近傍）',
     category: 'name',
     regex:
-      /(?:氏\s?名|フリガナ|ふりがな|名\s?前)\s*[：:・\s]\s*([\u4e00-\u9fff][\u4e00-\u9fff\u3040-\u309f\u30a0-\u30ff]*(?:[\s\u3000][\u4e00-\u9fff\u3040-\u309f\u30a0-\u30ff]{1,4})?)/g,
+      /(?:氏\s?名|フリガナ|ふりがな|名\s?前)\s*[：:・\s]\s*([\u4e00-\u9fff][\u4e00-\u9fff\u3040-\u309f\u30a0-\u30ff]*(?:[ \t\u3000][\u4e00-\u9fff\u3040-\u309f\u30a0-\u30ff]{1,4})?)/g,
     group: 1,
   },
   {
@@ -620,7 +620,7 @@ export const REGEX_PATTERNS: readonly RegexPattern[] = [
     label: 'フリガナ',
     category: 'name',
     regex:
-      /(?:フリガナ|ふりがな|カナ)\s*[：:・\s]\s*([\u30a0-\u30ffー]+(?:[\s\u3000][\u30a0-\u30ffー]+)?)/g,
+      /(?:フリガナ|ふりがな|カナ)\s*[：:・\s]\s*([\u30a0-\u30ffー]+(?:[ \t\u3000][\u30a0-\u30ffー]+)?)/g,
     group: 1,
   },
 ]

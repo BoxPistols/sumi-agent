@@ -8,8 +8,6 @@ test.beforeEach(async ({ page }) => {
   await page.addInitScript(() => {
     localStorage.setItem('rp_onboarding_done', '1')
     localStorage.setItem('rp_visited', '1')
-    localStorage.setItem('rp_tour_editor_done', '1')
-    localStorage.setItem('rp_tour_preview_done', '1')
   })
 })
 
@@ -38,11 +36,14 @@ test('Lite: 氏名入りのファイルを匿名の名前で書き出し、書�
   const field = dialog.getByLabel('ファイル名:')
   await expect(field).toHaveValue(/^候補者A_職務経歴書_\d{8}$/)
 
+  await dialog.getByRole('button', { name: 'その他の形式' }).click()
   const [download] = await Promise.all([
     page.waitForEvent('download'),
-    dialog.getByRole('button', { name: /形式でダウンロード/ }).click(),
+    dialog.getByRole('button', { name: 'Text で保存' }).click(),
   ])
   expect(download.suggestedFilename()).toMatch(/^候補者A_職務経歴書_\d{8}\.txt$/)
+
+  await expect(dialog.getByRole('button', { name: '次の候補者を取り込む' })).toBeVisible()
 
   // 氏名を書き足すと知らせる
   await field.fill(`${name}様_推薦`)

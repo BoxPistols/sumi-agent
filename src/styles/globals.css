@@ -28,7 +28,7 @@
   --rp-border: #57534e;
   --rp-text: #e7e5e4;
   --rp-text2: #a8a29e;
-  --rp-text3: #78716c;
+  --rp-text3: #b5afa9;
   --rp-diffAdd: #1b3326;
   --rp-diffDel: #331b1b;
   --rp-diffAddBorder: #2a5a3a;
@@ -36,6 +36,8 @@
   --rp-scrollThumb: #57534e;
   /* 要確認・注意の文字色（amber を各テーマで 4.5:1 以上に調整。#d97706 は amberDim 上で 4.4:1） */
   --rp-warn: #f59e0b;
+  --rp-ok: #6ee7b7;
+  --rp-danger: #fca5a5;
 }
 
 [data-theme='light'] {
@@ -48,7 +50,7 @@
   --rp-border: #d6d3d1;
   --rp-text: #1c1917;
   --rp-text2: #57534e;
-  --rp-text3: #78716c;
+  --rp-text3: #6b645f;
   --rp-diffAdd: #e8f5e9;
   --rp-diffDel: #fee2e2;
   --rp-diffAddBorder: #a5d6a7;
@@ -56,6 +58,8 @@
   --rp-scrollThumb: #a8a29e;
   /* 要確認・注意の文字色（ライトでは #D97706 が 3.2:1 しかないため濃い amber） */
   --rp-warn: #92400e;
+  --rp-ok: #065f46;
+  --rp-danger: #a61b1b;
 }
 
 /* ═══ Base ═══ */
@@ -202,18 +206,35 @@ textarea:focus-visible {
     display: flex !important;
     flex-direction: column !important;
     grid-template-columns: none !important;
-    height: auto !important;
-    min-height: calc(100vh - 52px - 36px) !important;
+    /* ヘッダー・ステップバー・フッターを除いた高さに収め、次へ進むボタンを常に見せる */
+    height: calc(100dvh - 52px - 40px - 56px - var(--rp-tabs-height, 0px)) !important;
+  }
+  .rp-cat-bar {
+    flex-wrap: nowrap !important;
+    overflow-x: auto;
+  }
+  .rp-cat-bar > * {
+    flex-shrink: 0 !important;
+    white-space: nowrap;
   }
   .rp-editor-left {
+    flex: 1 1 auto !important;
     border-right: none !important;
-    border-bottom: 1px solid var(--rp-border) !important;
-    max-height: none !important;
-    min-height: 40vh !important;
   }
   .rp-editor-right {
     max-width: none !important;
     min-width: 0 !important;
+  }
+  .rp-editor-wrap[data-pane='list'] .rp-editor-left,
+  .rp-editor-wrap[data-pane='list'] .rp-editor-center,
+  .rp-editor-wrap[data-pane='text'] .rp-pane-list {
+    display: none !important;
+  }
+  .rp-editor-wrap[data-pane='list'] .rp-editor-right {
+    flex: 1 1 auto !important;
+  }
+  .rp-editor-wrap[data-pane='text'] .rp-editor-right {
+    flex: 0 0 auto !important;
   }
   /* ドラッグ用の5pxディバイダーを非表示 */
   .rp-editor-wrap > [style*='cursor: col-resize'],

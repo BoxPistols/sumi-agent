@@ -78,12 +78,12 @@
 
 .itemDesc {
   font-size: 12px;
-  color: var(--rp-text3);
+  color: var(--rp-text2);
 }
 
 .arrow {
   font-size: 14px;
-  color: var(--rp-text3);
+  color: var(--rp-text2);
   flex-shrink: 0;
 }
 
@@ -101,7 +101,7 @@
 }
 
 .zip:hover {
-  border-color: var(--rp-text3);
+  border-color: var(--rp-text2);
 }
 
 .zipLabel {
@@ -111,11 +111,23 @@
 }
 
 .zipDesc {
-  font-size: 11px;
-  color: var(--rp-text3);
+  font-size: 12px;
+  color: var(--rp-text2);
 }
 
 @media (max-width: 640px) {
+  .card {
+    padding: 12px;
+  }
+
+  .lead {
+    display: none;
+  }
+
+  .head {
+    margin-bottom: 8px;
+  }
+
   .grid[data-cols='2'] {
     grid-template-columns: 1fr;
   }

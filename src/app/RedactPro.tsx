@@ -6,7 +6,14 @@
  * 画面ごとの処理は src/components/redact/、検出・マスキング・取り込み・書き出しの
  * ロジックは src/lib/ にある。ここではエディション（Lite/Pro）と画面遷移の状態だけを持つ。
  */
-import { useCallback, useEffect, useRef, useState, type ComponentType } from 'react'
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type ComponentType,
+  type CSSProperties,
+} from 'react'
 import s from './redact-pro.module.css'
 import { StepFlowBar } from '@/components/StepFlowBar'
 import { BatchErrorView, BatchProcessingView } from '@/components/redact/BatchViews'
@@ -36,7 +43,7 @@ import { storage } from '@/lib/storage'
 import { C, T } from '@/lib/theme'
 import { launchTour } from '@/lib/tour'
 import { countStep, startUsage } from '@/lib/usage'
-import type { MaskConfig } from '@/lib/ui-config'
+import { DEFAULT_MASK, LITE_MAX_FILES, type MaskConfig } from '@/lib/ui-config'
 
 /** サーバー共用キーの利用状況（GET /api/ai と AI 応答のヘッダーから更新） */
 interface AiUsage {
@@ -49,6 +56,9 @@ interface AiUsage {
 export default function App() {
   const [data, setData] = useState<AnalysisResult | null>(null)
   const batchAddRef = useRef<HTMLInputElement>(null)
+  /** 追加したファイルにも、最初に選んだ渡し先の設定を使う */
+  const batchMaskRef = useRef<MaskConfig>(DEFAULT_MASK)
+  const [batchNotice, setBatchNotice] = useState('')
   const [showSettings, setShowSettings] = useState(false)
   const [showHelp, setShowHelp] = useState(false)
   const [showShortcuts, setShowShortcuts] = useState(false)
@@ -62,19 +72,6 @@ export default function App() {
         localStorage.setItem('rp_edition', id)
       } catch {
         // 保存できなくても今の画面の切り替えは効く
-      }
-      if (id === 'pro') {
-        const done = localStorage.getItem('rp_tour_pro_done')
-        if (!done) {
-          setTimeout(async () => {
-            try {
-              const { PRO_SWITCH_STEPS, LS_TOUR_PRO_DONE } = await import('@/lib/intro-steps')
-              await launchTour(PRO_SWITCH_STEPS, LS_TOUR_PRO_DONE)
-            } catch (e) {
-              console.warn('pro tour failed:', e)
-            }
-          }, 500)
-        }
       }
     },
     [setEdition],
@@ -223,6 +220,7 @@ export default function App() {
 
   const batchMode = batchFiles.length > 0
   const activeFile = batchFiles[activeFileIdx]
+  const nextFileIdx = batchFiles.findIndex((f, i) => i > activeFileIdx && f.status === 'done')
 
   // ── ステップフローバー連携 ──
   const [exportOpen, setExportOpen] = useState(false)
@@ -316,15 +314,14 @@ export default function App() {
                 }}
                 className={s['app-edition-btn']}
                 style={{
-                  background:
-                    edition === ed.id ? (ed.id === 'pro' ? C.accent : T.text3) : 'transparent',
-                  color: edition === ed.id ? '#fff' : T.text2,
+                  background: edition === ed.id ? T.accent : 'transparent',
+                  color: edition === ed.id ? T.bg : T.text2,
                 }}
               >
                 {ed.label}
                 <span
                   className={s['app-edition-sub']}
-                  style={{ opacity: edition === ed.id ? 0.85 : 0.6 }}
+                  style={{ opacity: edition === ed.id ? 0.9 : 1 }}
                 >
                   {ed.sub}
                 </span>
@@ -362,7 +359,7 @@ export default function App() {
               >
                 AI 残り{Math.max(0, aiUsage.remaining)}回
                 {aiUsage.resetAt > 0 && aiUsage.used > 0 && (
-                  <span style={{ opacity: 0.7, marginLeft: 4, fontSize: 10 }}>
+                  <span style={{ opacity: 0.7, marginLeft: 4, fontSize: 12 }}>
                     {(() => {
                       const h = Math.max(0, Math.ceil((aiUsage.resetAt - Date.now()) / 3600000))
                       return h > 0 ? `${h}h後リセット` : 'リセット済'
@@ -383,7 +380,26 @@ export default function App() {
             className={s['app-icon-btn']}
             data-type="theme"
           >
-            {isDark ? '☀️' : '🌙'}
+            <svg
+              width="18"
+              height="18"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.8"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              aria-hidden="true"
+            >
+              {isDark ? (
+                <>
+                  <circle cx="12" cy="12" r="4" />
+                  <path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4" />
+                </>
+              ) : (
+                <path d="M21 12.8A9 9 0 1111.2 3a7 7 0 009.8 9.8z" />
+              )}
+            </svg>
           </button>
           <button
             title="キーボードショートカット"
@@ -454,8 +470,19 @@ export default function App() {
         isLite={isLite}
         onStepClick={handleFlowStepClick}
       />
-      <main style={{ flex: 1, display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
-        {!isLite && batchMode ? (
+      <main
+        style={
+          {
+            flex: 1,
+            display: 'flex',
+            flexDirection: 'column',
+            overflow: 'hidden',
+            // 編集画面の高さから、複数ファイルのタブの分を引く
+            '--rp-tabs-height': batchMode ? '38px' : '0px',
+          } as CSSProperties
+        }
+      >
+        {batchMode ? (
           <>
             <input
               aria-label="バッチファイル追加"
@@ -478,11 +505,17 @@ export default function App() {
                 } catch {
                   // 壊れた保存値はキーワードなしとして扱う
                 }
-                handleBatchSubmit(
-                  Array.from(fl),
-                  (activeFile?.data?.maskOpts || {}) as MaskConfig,
-                  ck,
-                )
+                const picked = Array.from(fl)
+                e.target.value = ''
+                const room = isLite ? LITE_MAX_FILES - batchFiles.length : picked.length
+                if (picked.length > room) {
+                  setBatchNotice(
+                    `Lite版で一度に開けるのは${LITE_MAX_FILES}件までです。あと${Math.max(0, room)}件追加できます`,
+                  )
+                  return
+                }
+                setBatchNotice('')
+                handleBatchSubmit(picked, batchMaskRef.current, ck, batchFiles.length)
               }}
             />
             <FileTabBar
@@ -496,16 +529,32 @@ export default function App() {
                   n.splice(i, 1)
                   return n
                 })
-                if (activeFileIdx >= batchFiles.length - 1)
-                  setActiveFileIdx(Math.max(0, batchFiles.length - 2))
+                if (i < activeFileIdx || activeFileIdx >= batchFiles.length - 1)
+                  setActiveFileIdx(Math.max(0, activeFileIdx - 1))
               }}
               onBatchExport={handleBatchExport}
               onAddFiles={handleBatchAddFiles}
             />
+            {batchNotice && (
+              <div role="alert" className={s['app-notice']}>
+                {batchNotice}
+              </div>
+            )}
             {activeFile?.status === 'done' && activeFile.data ? (
               <EditorScreen
                 key={activeFile.id}
-                candidateIndex={activeFileIdx}
+                candidateIndex={activeFile.candidateIndex}
+                isLite={isLite}
+                onReviewChange={(review) =>
+                  setBatchFiles((prev) =>
+                    prev.map((f) =>
+                      f.id === activeFile.id && f.data
+                        ? { ...f, data: { ...f.data, ...review } }
+                        : f,
+                    ),
+                  )
+                }
+                onNext={nextFileIdx >= 0 ? () => setActiveFileIdx(nextFileIdx) : undefined}
                 data={activeFile.data}
                 onReset={goHome}
                 apiKey={settings.apiKey}
@@ -523,6 +572,7 @@ export default function App() {
           <EditorScreen
             data={data}
             onReset={goHome}
+            onReviewChange={(review) => setData((prev) => (prev ? { ...prev, ...review } : prev))}
             apiKey={settings.apiKey}
             model={settings.model}
             isLite={isLite}
@@ -530,11 +580,13 @@ export default function App() {
         ) : (
           <UploadScreen
             onAnalyze={handleAnalyzed}
-            onSubmitBatch={handleBatchSubmit}
+            onSubmitBatch={(files, mask, keywords) => {
+              batchMaskRef.current = mask
+              handleBatchSubmit(files, mask, keywords)
+            }}
             settings={settings}
             isLite={isLite}
             onSwitchPro={() => switchEdition('pro')}
-            onShowVideo={() => setShowWelcome(true)}
           />
         )}
       </main>
