@@ -660,6 +660,25 @@ export default function App() {
           </svg>
           GitHub
         </a>
+        <a
+          href="https://github.com/BoxPistols"
+          target="_blank"
+          rel="noopener noreferrer"
+          onClick={() => countStep('link-author')}
+          className={s['app-footer-link']}
+        >
+          作者
+        </a>
+        <a
+          href="https://brain-brain-brain.vercel.app/"
+          target="_blank"
+          rel="noopener noreferrer"
+          onClick={() => countStep('link-sister')}
+          className={s['app-footer-link']}
+          title="営業・マーケティングの課題から、今週やることと文案を出すツール"
+        >
+          BrainBrainBrain
+        </a>
       </footer>
     </div>
   )

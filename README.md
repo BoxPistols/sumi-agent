@@ -11,6 +11,8 @@
 
 ![アプリ内のサンプル経歴書を取り込み、氏名・住所・電話番号・メール・URLがマスクされた確認画面](docs/images/hero-masking.png)
 
+営業・マーケティングの課題から今週やることと文案を出す [BrainBrainBrain](https://github.com/BoxPistols/brain-brain-brain) も公開しています。
+
 ## 見どころ
 
 - **日本語文書に特化した検出エンジン** -- 正規表現・姓名辞書・「氏名：」などのラベル近傍ヒューリスティクスを組み合わせ、年号の期間表記や書類の作成日を電話番号・生年月日と誤検出しないフィルタを持つ（[src/lib/redact-engine.ts](src/lib/redact-engine.ts)、テストは [src/lib/\_\_tests\_\_/redact-engine.test.ts](src/lib/__tests__/redact-engine.test.ts)）

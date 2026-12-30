@@ -45,8 +45,8 @@ export default async function TwitterImage() {
       </div>
       <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
         <div style={{ fontSize: 52, fontWeight: 800, color: '#E7E5E4', display: 'flex' }}>Sumi</div>
-        <div style={{ fontSize: 22, fontWeight: 700, color: '#78716C', display: 'flex' }}>
-          個人情報はブラウザの外に出ない
+        <div style={{ fontSize: 22, fontWeight: 700, color: '#A8A29E', display: 'flex' }}>
+          Lite版は書類をブラウザの外に出しません
         </div>
       </div>
     </div>,
